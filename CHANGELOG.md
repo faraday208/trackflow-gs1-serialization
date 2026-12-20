@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Database password and connection string are supplied through environment variables (`.env`); nothing secret is stored in the repository.
 - SQL Server port is published on `127.0.0.1` only.
 - Serial numbers are unique per product (GTIN) instead of globally.
+- Product GTINs are stored in their 14-digit form, so the same GTIN cannot be registered twice in different lengths.
+- Work order quantity is capped at 10,000 units; health endpoints no longer return exception text.
 - SSCC serial references continue from the highest value already allocated for the company prefix.
 
 ### Fixed

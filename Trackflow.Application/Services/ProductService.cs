@@ -78,13 +78,15 @@ public class ProductService
         if (customer == null)
             throw new ArgumentException("Customer not found");
 
-        await EnsureGtinNotUsedAsync(dto.GTIN, excludeProductId: null);
+        // Store the 14-digit form so a GTIN-13 and its zero-padded GTIN-14 cannot both exist
+        var gtin = dto.GTIN.PadLeft(14, '0');
+        await EnsureGtinNotUsedAsync(gtin, excludeProductId: null);
 
         var product = new Product
         {
             Id = Guid.NewGuid(),
             CustomerId = dto.CustomerId,
-            GTIN = dto.GTIN,
+            GTIN = gtin,
             Name = dto.Name
         };
 
@@ -115,10 +117,11 @@ public class ProductService
         if (customer == null)
             throw new ArgumentException("Customer not found");
 
-        await EnsureGtinNotUsedAsync(dto.GTIN, excludeProductId: id);
+        var gtin = dto.GTIN.PadLeft(14, '0');
+        await EnsureGtinNotUsedAsync(gtin, excludeProductId: id);
 
         product.CustomerId = dto.CustomerId;
-        product.GTIN = dto.GTIN;
+        product.GTIN = gtin;
         product.Name = dto.Name;
 
         await _context.SaveChangesAsync();

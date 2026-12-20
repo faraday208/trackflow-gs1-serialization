@@ -14,7 +14,7 @@ public class MasterDataValidationTests
             CustomerId = TestDb.SeedCustomerId, GTIN = "4006381333931", Name = "P"
         });
 
-        Assert.Equal("4006381333931", product.GTIN);
+        Assert.Equal("04006381333931", product.GTIN); // stored in 14-digit form
     }
 
     [Theory]
@@ -103,6 +103,20 @@ public class MasterDataValidationTests
 
         Assert.True(db.GS1.ValidateGLN(db.Context.Customers.Single().GLN));
         Assert.All(db.Context.Products.ToList(), p => Assert.True(db.GS1.ValidateGTIN(p.GTIN), p.GTIN));
+    }
+
+    [Fact]
+    public async Task CreateProduct_StoresGtinAs14Digits_AndRejectsTheSameGtinInAnotherLength()
+    {
+        using var db = new TestDb();
+
+        var product = await db.Products.CreateAsync(
+            new CreateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = "4006381333931", Name = "Short form" });
+        Assert.Equal("04006381333931", product.GTIN);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Products.CreateAsync(
+            new CreateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = "04006381333931", Name = "Padded form" }));
+        Assert.Contains("already exists", ex.Message);
     }
 
     [Fact]
