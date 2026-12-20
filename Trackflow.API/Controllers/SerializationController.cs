@@ -133,4 +133,22 @@ public class SerializationController : ControllerBase
 
         return Content(svg, "image/svg+xml");
     }
+
+    /// <summary>
+    /// Gets a ZPL II item label (203 dpi, about 50 x 30 mm) for a serial number: GS1 DataMatrix plus GTIN, serial, expiry, lot and product name.
+    /// Rendered with Labelary during development; not printed on a physical Zebra printer.
+    /// </summary>
+    /// <param name="serialId">Serial number id</param>
+    [HttpGet("{serialId:guid}/label.zpl")]
+    [Produces("text/plain")]
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetLabelZpl(Guid serialId)
+    {
+        var zpl = await _dataMatrixService.GetZplAsync(serialId);
+        if (zpl == null)
+            return NotFound();
+
+        return Content(zpl, "text/plain");
+    }
 }

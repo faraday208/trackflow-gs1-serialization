@@ -27,6 +27,7 @@ builder.Services.AddScoped<WorkOrderService>();
 builder.Services.AddScoped<AggregationService>();
 builder.Services.AddScoped<GS1Service>();
 builder.Services.AddSingleton<GS1DataMatrixGenerator>();
+builder.Services.AddSingleton<GS1Parser>();
 builder.Services.AddScoped<DataMatrixService>();
 builder.Services.AddScoped<PrinterService>();
 builder.Services.AddScoped<CameraService>();

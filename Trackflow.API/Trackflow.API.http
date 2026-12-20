@@ -15,3 +15,15 @@ Accept: application/json
 ### Work orders
 GET {{Trackflow.API_HostAddress}}/api/workorders
 Accept: application/json
+
+### Parse a GS1 element string (bracketed form)
+POST {{Trackflow.API_HostAddress}}/api/gs1/parse
+Content-Type: application/json
+
+{
+  "data": "(01)04006381333931(21)0000000001(17)280630(10)LOT2026A"
+}
+
+### ZPL label of a serial number (replace the id with a serial id from /api/workorders/{id}/detail)
+GET {{Trackflow.API_HostAddress}}/api/serialization/00000000-0000-0000-0000-000000000000/label.zpl
+Accept: text/plain

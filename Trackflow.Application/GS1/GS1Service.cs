@@ -47,6 +47,8 @@ public class GS1Service
     private const string Cset82 =
         "!\"%&'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 
+    internal static bool IsCharacterSet82(char c) => Cset82.Contains(c);
+
     private static void ValidateAiValue(string? value, string paramName)
     {
         if (string.IsNullOrEmpty(value) || value.Length > 20 || !value.All(c => Cset82.Contains(c)))

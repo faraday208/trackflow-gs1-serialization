@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Trackflow.Application.GS1;
+using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
 
 namespace Trackflow.Application.Services;
@@ -12,12 +13,14 @@ public class DataMatrixService
     private readonly AppDbContext _context;
     private readonly GS1Service _gs1Service;
     private readonly GS1DataMatrixGenerator _generator;
+    private readonly ZplLabelGenerator _zplGenerator;
 
     public DataMatrixService(AppDbContext context, GS1Service gs1Service, GS1DataMatrixGenerator generator)
     {
         _context = context;
         _gs1Service = gs1Service;
         _generator = generator;
+        _zplGenerator = new ZplLabelGenerator(gs1Service);
     }
 
     /// <summary>
@@ -26,10 +29,7 @@ public class DataMatrixService
     /// </summary>
     public async Task<string?> GetSvgAsync(Guid serialNumberId, int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize)
     {
-        var serial = await _context.SerialNumbers
-            .Include(s => s.WorkOrder)
-                .ThenInclude(w => w.Product)
-            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+        var serial = await LoadSerialAsync(serialNumberId);
 
         if (serial == null)
             return null;
@@ -41,5 +41,32 @@ public class DataMatrixService
             serial.WorkOrder.LotNumber);
 
         return _generator.GenerateSvg(data, moduleSize);
+    }
+
+    /// <summary>
+    /// Builds the ZPL II item label (GS1 DataMatrix plus human-readable lines) of a serial number.
+    /// Returns null when the serial number does not exist.
+    /// </summary>
+    public async Task<string?> GetZplAsync(Guid serialNumberId)
+    {
+        var serial = await LoadSerialAsync(serialNumberId);
+
+        if (serial == null)
+            return null;
+
+        return _zplGenerator.Generate(
+            serial.WorkOrder.Product.GTIN,
+            serial.Serial,
+            serial.WorkOrder.ExpiryDate,
+            serial.WorkOrder.LotNumber,
+            serial.WorkOrder.Product.Name);
+    }
+
+    private Task<SerialNumber?> LoadSerialAsync(Guid serialNumberId)
+    {
+        return _context.SerialNumbers
+            .Include(s => s.WorkOrder)
+                .ThenInclude(w => w.Product)
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
     }
 }
