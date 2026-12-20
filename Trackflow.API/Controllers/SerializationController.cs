@@ -1,0 +1,136 @@
+using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.GS1;
+using Trackflow.Application.Services;
+using Trackflow.Shared.DTOs;
+
+namespace Trackflow.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class SerializationController : ControllerBase
+{
+    private readonly PrinterService _printerService;
+    private readonly CameraService _cameraService;
+    private readonly PLCService _plcService;
+    private readonly DataMatrixService _dataMatrixService;
+
+    public SerializationController(
+        PrinterService printerService,
+        CameraService cameraService,
+        PLCService plcService,
+        DataMatrixService dataMatrixService)
+    {
+        _printerService = printerService;
+        _cameraService = cameraService;
+        _plcService = plcService;
+        _dataMatrixService = dataMatrixService;
+    }
+
+    /// <summary>
+    /// Prints all generated serials of a work order
+    /// </summary>
+    [HttpPost("{workOrderId:guid}/print")]
+    public async Task<ActionResult<PrintBatchResult>> PrintAll(Guid workOrderId)
+    {
+        try
+        {
+            var result = await _printerService.PrintBatchAsync(workOrderId);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Prints a given number of serials of a work order
+    /// </summary>
+    [HttpPost("{workOrderId:guid}/print/{count:int}")]
+    public async Task<ActionResult<PrintBatchResult>> PrintCount(Guid workOrderId, int count)
+    {
+        try
+        {
+            var result = await _printerService.PrintBatchAsync(workOrderId, count);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Verifies all printed serials of a work order
+    /// </summary>
+    [HttpPost("{workOrderId:guid}/verify")]
+    public async Task<ActionResult<VerifyBatchResult>> VerifyAll(Guid workOrderId)
+    {
+        try
+        {
+            var result = await _cameraService.VerifyBatchAsync(workOrderId);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Verifies a single serial number
+    /// </summary>
+    [HttpPost("{serialId:guid}/verify-single")]
+    public async Task<ActionResult<VerifyResult>> VerifySingle(Guid serialId)
+    {
+        var result = await _cameraService.VerifyAsync(serialId);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Re-verifies a rejected serial (manual check)
+    /// </summary>
+    [HttpPost("{serialId:guid}/retry-verify")]
+    public async Task<ActionResult<VerifyResult>> RetryVerify(Guid serialId)
+    {
+        var result = await _cameraService.RetryVerifyAsync(serialId);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Gets the production status statistics
+    /// </summary>
+    [HttpGet("{workOrderId:guid}/status")]
+    public async Task<ActionResult<ProductionStatus>> GetStatus(Guid workOrderId)
+    {
+        try
+        {
+            var result = await _plcService.GetProductionStatusAsync(workOrderId);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Gets the GS1 DataMatrix symbol of a serial number as SVG (GTIN, serial, expiry date and lot)
+    /// </summary>
+    /// <param name="serialId">Serial number id</param>
+    /// <param name="moduleSize">Size of one module in pixels (default 6, clamped to 1-20)</param>
+    [HttpGet("{serialId:guid}/datamatrix")]
+    [Produces("image/svg+xml")]
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "image/svg+xml")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetDataMatrix(
+        Guid serialId, [FromQuery] int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize)
+    {
+        moduleSize = Math.Clamp(moduleSize, GS1DataMatrixGenerator.MinModuleSize, GS1DataMatrixGenerator.MaxModuleSize);
+        var svg = await _dataMatrixService.GetSvgAsync(serialId, moduleSize);
+        if (svg == null)
+            return NotFound();
+
+        return Content(svg, "image/svg+xml");
+    }
+}

@@ -1,0 +1,184 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Trackflow.Infrastructure.Data;
+using Trackflow.Shared.DTOs;
+using Trackflow.Shared.Enums;
+
+namespace Trackflow.Application.Services;
+
+/// <summary>
+/// PLC simulation service
+/// - Start/stop the production line
+/// - Pallet complete signal
+/// - Simulated through logging
+/// </summary>
+public class PLCService
+{
+    private readonly AppDbContext _context;
+    private readonly ILogger<PLCService> _logger;
+
+    // In-memory state tracking (a real application would use Redis or a database)
+    private static readonly Dictionary<Guid, PLCStatus> _plcStates = new();
+    private static readonly object _lock = new();
+
+    public PLCService(AppDbContext context, ILogger<PLCService> logger)
+    {
+        _context = context;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Starts the production line
+    /// </summary>
+    public async Task<PLCStatus> StartProductionAsync(Guid workOrderId)
+    {
+        var workOrder = await _context.WorkOrders
+            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+
+        if (workOrder == null)
+            throw new ArgumentException("Work order not found");
+
+        lock (_lock)
+        {
+            if (_plcStates.TryGetValue(workOrderId, out var existingState) && existingState.IsRunning)
+            {
+                _logger.LogWarning("Production is already running: {WorkOrderId}", workOrderId);
+                return existingState;
+            }
+
+            var status = new PLCStatus
+            {
+                WorkOrderId = workOrderId,
+                IsRunning = true,
+                StartedAt = DateTime.UtcNow,
+                StoppedAt = null,
+                Message = "Production line started"
+            };
+
+            _plcStates[workOrderId] = status;
+
+            // Update the work order status
+            workOrder.Status = WorkOrderStatus.InProgress;
+            _context.SaveChanges();
+
+            _logger.LogInformation("PLC: Production started - Work order: {WorkOrderId}, Lot: {LotNumber}",
+                workOrderId, workOrder.LotNumber);
+
+            return status;
+        }
+    }
+
+    /// <summary>
+    /// Stops the production line
+    /// </summary>
+    public async Task<PLCStatus> StopProductionAsync(Guid workOrderId)
+    {
+        var workOrder = await _context.WorkOrders
+            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+
+        if (workOrder == null)
+            throw new ArgumentException("Work order not found");
+
+        lock (_lock)
+        {
+            if (!_plcStates.TryGetValue(workOrderId, out var existingState) || !existingState.IsRunning)
+            {
+                _logger.LogWarning("Production is already stopped: {WorkOrderId}", workOrderId);
+                return new PLCStatus
+                {
+                    WorkOrderId = workOrderId,
+                    IsRunning = false,
+                    Message = "Production is already stopped"
+                };
+            }
+
+            existingState.IsRunning = false;
+            existingState.StoppedAt = DateTime.UtcNow;
+            existingState.Message = "Production line stopped";
+
+            _logger.LogInformation("PLC: Production stopped - Work order: {WorkOrderId}, Duration: {Duration}",
+                workOrderId, existingState.StoppedAt - existingState.StartedAt);
+
+            return existingState;
+        }
+    }
+
+    /// <summary>
+    /// Gets the PLC status
+    /// </summary>
+    public Task<PLCStatus> GetStatusAsync(Guid workOrderId)
+    {
+        lock (_lock)
+        {
+            if (_plcStates.TryGetValue(workOrderId, out var status))
+            {
+                return Task.FromResult(status);
+            }
+
+            return Task.FromResult(new PLCStatus
+            {
+                WorkOrderId = workOrderId,
+                IsRunning = false,
+                Message = "Production has not been started"
+            });
+        }
+    }
+
+    /// <summary>
+    /// Pallet complete signal
+    /// </summary>
+    public async Task<bool> PalletCompleteSignalAsync(Guid palletId)
+    {
+        var pallet = await _context.PackingUnits
+            .Include(p => p.WorkOrder)
+            .FirstOrDefaultAsync(p => p.Id == palletId && p.Type == PackingUnitType.Pallet);
+
+        if (pallet == null)
+        {
+            _logger.LogWarning("PLC: Pallet not found: {PalletId}", palletId);
+            return false;
+        }
+
+        _logger.LogInformation("PLC: Pallet complete signal - Pallet: {PalletId}, SSCC: {SSCC}, Work order: {WorkOrderId}",
+            palletId, pallet.SSCC, pallet.WorkOrderId);
+
+        // Simulation: signal sent successfully
+        return true;
+    }
+
+    /// <summary>
+    /// Production status statistics
+    /// </summary>
+    public async Task<ProductionStatus> GetProductionStatusAsync(Guid workOrderId)
+    {
+        var workOrder = await _context.WorkOrders
+            .Include(w => w.SerialNumbers)
+            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+
+        if (workOrder == null)
+            throw new ArgumentException("Work order not found");
+
+        var serials = workOrder.SerialNumbers;
+        var isRunning = false;
+
+        lock (_lock)
+        {
+            if (_plcStates.TryGetValue(workOrderId, out var state))
+            {
+                isRunning = state.IsRunning;
+            }
+        }
+
+        return new ProductionStatus
+        {
+            WorkOrderId = workOrderId,
+            TotalSerials = serials.Count,
+            Generated = serials.Count(s => s.Status == SerialNumberStatus.Generated),
+            Printed = serials.Count(s => s.Status == SerialNumberStatus.Printed),
+            Verified = serials.Count(s => s.Status == SerialNumberStatus.Verified),
+            Rejected = serials.Count(s => s.Status == SerialNumberStatus.Rejected),
+            Aggregated = serials.Count(s => s.Status == SerialNumberStatus.Aggregated),
+            IsRunning = isRunning
+        };
+    }
+}

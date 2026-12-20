@@ -1,0 +1,17 @@
+@Trackflow.API_HostAddress = http://localhost:5101
+
+### Liveness
+GET {{Trackflow.API_HostAddress}}/health/live
+Accept: application/json
+
+### Customers
+GET {{Trackflow.API_HostAddress}}/api/customers
+Accept: application/json
+
+### Products
+GET {{Trackflow.API_HostAddress}}/api/products
+Accept: application/json
+
+### Work orders
+GET {{Trackflow.API_HostAddress}}/api/workorders
+Accept: application/json

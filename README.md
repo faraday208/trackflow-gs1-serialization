@@ -1,0 +1,151 @@
+# Trackflow
+
+A GS1 serialization and aggregation **simulation** built with .NET 8.
+
+Trackflow models what a line-level serialization system does on a packaging line: it takes a work order, generates a serial number for every unit, builds the GS1 element string that would be printed on it, pretends to print and camera-verify each code, and then aggregates the verified units into boxes and pallets identified by SSCCs. For every unit it can also render the GS1 DataMatrix symbol that would be printed on the pack.
+
+This is a demo project. There is no real printer, camera or PLC behind it — those parts are simulated in software — and it is not a certified or production GS1 implementation.
+
+![Demo run: customer, product, work order, print, verify, aggregate, DataMatrix](docs/demo.gif)
+
+## What it demonstrates
+
+| GS1 concept | In this project |
+|---|---|
+| **GTIN** | Products carry a GTIN (8–14 digits). The mod-10 check digit is validated when a product is created or updated. |
+| **GLN** | Customers carry a 13-digit GLN, validated the same way. A helper endpoint generates a random demo GLN with a valid check digit. |
+| **Serial number** | Each work order generates sequential, zero-padded 10-digit serials from a chosen start value. Serials are unique per product: an overlapping range for the same GTIN is rejected. |
+| **Application Identifiers** | Every serialized unit gets a human-readable element string with AIs (01) GTIN, (21) serial, (17) expiry date and (10) lot: `(01)04006381333931(21)0000000001(17)280630(10)LOT2026A` |
+| **GS1 DataMatrix** | The same data can be rendered as a GS1 DataMatrix symbol (ECC 200, FNC1 in first position, FNC1 separator after the variable-length serial), returned as SVG. |
+| **SSCC** | Boxes and pallets get an 18-digit SSCC: extension digit, a 7-digit company prefix taken from the customer GLN, a 9-digit serial reference and a check digit. |
+| **Aggregation** | Verified units are packed into boxes and boxes onto pallets according to the capacities on the work order, giving a unit → box → pallet hierarchy. |
+
+<img src="docs/datamatrix-sample.svg" width="140" alt="GS1 DataMatrix sample">
+
+The symbol above encodes `(01)04006381333931(21)0000000001(17)280630(10)LOT2026A`. Generated symbols were read back with two decoders (ZXing.Net and libdmtx); they have not been graded with a barcode verifier or tested on a physical print.
+
+Not covered: label layout and printing, GS1-128 linear barcodes, EPCIS events, randomized serials, regulatory reporting.
+
+## Workflow
+
+1. Create a customer (GLN) and a product (GTIN).
+2. Create a work order: quantity, lot number, expiry date, serial start, box and pallet capacity. Serial numbers and element strings are generated immediately.
+3. Start the line (simulated PLC).
+4. Print — a simulated printer marks units as printed; some fail at random.
+5. Verify — a simulated camera reads each printed code back and marks it verified or rejected; rejected units can be re-verified.
+6. Aggregate — verified units are grouped into boxes and pallets, each with its own SSCC, and the work order is completed.
+7. Fetch the DataMatrix symbol of any unit as SVG.
+
+A serial number moves through `Generated → Printed → Verified / Rejected → Aggregated`.
+
+## Architecture
+
+```
+Trackflow.Domain          Entities: Customer, Product, WorkOrder, SerialNumber, PackingUnit
+Trackflow.Application     GS1 logic (check digits, element strings, SSCC, DataMatrix) and services
+Trackflow.Infrastructure  EF Core DbContext, entity configurations, migrations (SQL Server)
+Trackflow.Shared          DTOs and enums shared by the API and the client
+Trackflow.API             ASP.NET Core Web API, Swagger, health checks
+Trackflow.Client          Windows Forms operator client that talks to the API
+Trackflow.Tests           xUnit tests (GS1 logic and services on in-memory SQLite)
+```
+
+Dependencies point inwards: the API depends on Application and Infrastructure, and both depend on Domain. The client only knows the API and the shared DTOs. Services use the `DbContext` directly; there is no repository layer.
+
+## Running it
+
+Requirements: Docker with Docker Compose.
+
+```bash
+cp .env.example .env        # then set MSSQL_SA_PASSWORD
+docker compose up -d --build
+```
+
+| Service | Address |
+|---|---|
+| Swagger UI | http://localhost:5101/swagger |
+| Health | http://localhost:5101/health |
+| SQL Server | localhost:1433 (bound to 127.0.0.1) |
+
+The database schema and a small set of demo data are created on first start. Ports can be changed in `.env`.
+
+```bash
+docker compose logs -f api   # follow API logs
+docker compose down          # stop
+docker compose down -v       # stop and delete the database volume
+```
+
+### Trying the API
+
+The quickest way is the walkthrough script, which runs the whole flow shown in the animation above (needs `curl` and `jq`):
+
+```bash
+scripts/demo.sh
+```
+
+Or explore the endpoints in Swagger UI:
+
+![Swagger UI](docs/swagger.png)
+
+Step by step with `curl`:
+
+```bash
+API=http://localhost:5101
+
+# a random demo GLN, then a customer
+curl $API/api/customers/generate-gln
+curl -X POST $API/api/customers -H 'Content-Type: application/json' \
+  -d '{"companyName":"Acme Pharma","gln":"<gln>"}'
+
+# a product and a work order
+curl -X POST $API/api/products -H 'Content-Type: application/json' \
+  -d '{"customerId":"<customerId>","gtin":"4006381333931","name":"Demo Tablets 20mg"}'
+curl -X POST $API/api/workorders -H 'Content-Type: application/json' \
+  -d '{"productId":"<productId>","quantity":25,"lotNumber":"LOT2026A","expiryDate":"2028-06-30","serialStart":1,"boxCapacity":10,"palletCapacity":2}'
+
+# run the line
+curl -X POST $API/api/plc/<workOrderId>/start
+curl -X POST $API/api/serialization/<workOrderId>/print
+curl -X POST $API/api/serialization/<workOrderId>/verify
+curl -X POST $API/api/workorders/<workOrderId>/aggregate
+
+# serials, element strings and the box/pallet hierarchy
+curl $API/api/workorders/<workOrderId>/detail
+
+# GS1 DataMatrix of one unit
+curl $API/api/serialization/<serialId>/datamatrix -o unit.svg
+```
+
+### Windows client
+
+The operator client is a Windows Forms application and needs Windows with the .NET 8 SDK:
+
+```bash
+dotnet run --project Trackflow.Client
+```
+
+It connects to `http://localhost:5101` by default.
+
+### Tests
+
+```bash
+dotnet test Trackflow.Tests/Trackflow.Tests.csproj
+```
+
+The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation and DataMatrix encoding (including a decode round trip).
+
+## Configuration
+
+Nothing secret is stored in the repository. The API reads its connection string from the `ConnectionStrings__DefaultConnection` environment variable, which Docker Compose builds from `.env`. To run the API outside Docker, set that variable or use `dotnet user-secrets`.
+
+## Limitations
+
+- Printer, camera and PLC are simulations; line state is kept in memory and is lost on restart.
+- No authentication or authorization, and no multi-tenancy.
+- Deleting a record removes it from the database (no soft delete or audit trail).
+- SSCC allocation is not safe under concurrent requests.
+- Migrations are applied automatically at startup, which suits a demo but not a production deployment.
+
+## License
+
+[MIT](LICENSE)

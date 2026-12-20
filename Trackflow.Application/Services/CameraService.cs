@@ -1,0 +1,230 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Trackflow.Infrastructure.Data;
+using Trackflow.Shared.DTOs;
+using Trackflow.Shared.Enums;
+
+namespace Trackflow.Application.Services;
+
+/// <summary>
+/// Camera simulation service
+/// - 95% success rate
+/// - Random 30-100ms delay
+/// - GS1 barcode format check
+/// </summary>
+public class CameraService
+{
+    private readonly AppDbContext _context;
+    private readonly ILogger<CameraService> _logger;
+    private readonly Random _random = new();
+    private const double SuccessRate = 0.95;
+
+    public CameraService(AppDbContext context, ILogger<CameraService> logger)
+    {
+        _context = context;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Verifies a single serial number
+    /// </summary>
+    public async Task<VerifyResult> VerifyAsync(Guid serialNumberId)
+    {
+        var serial = await _context.SerialNumbers
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+
+        if (serial == null)
+        {
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = false,
+                Message = "Serial number not found"
+            };
+        }
+
+        if (serial.Status != SerialNumberStatus.Printed)
+        {
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = false,
+                ExpectedBarcode = serial.GS1Barcode,
+                Message = $"Serial number cannot be verified in its current status: {serial.Status}"
+            };
+        }
+
+        // Simulation: 30-100ms delay
+        var delay = _random.Next(30, 101);
+        await Task.Delay(delay);
+
+        // GS1 format check
+        var isValidFormat = ValidateGS1Format(serial.GS1Barcode);
+        if (!isValidFormat)
+        {
+            serial.Status = SerialNumberStatus.Rejected;
+            await _context.SaveChangesAsync();
+
+            _logger.LogWarning("GS1 format error: {Serial}, Barcode: {Barcode}", serial.Serial, serial.GS1Barcode);
+
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = false,
+                ScannedBarcode = serial.GS1Barcode,
+                ExpectedBarcode = serial.GS1Barcode,
+                Message = "GS1 format error"
+            };
+        }
+
+        // Simulation: 95% success rate
+        var isSuccess = _random.NextDouble() < SuccessRate;
+
+        if (isSuccess)
+        {
+            serial.Status = SerialNumberStatus.Verified;
+            await _context.SaveChangesAsync();
+
+            _logger.LogInformation("Serial number verified: {Serial} ({Delay}ms)", serial.Serial, delay);
+
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = true,
+                ScannedBarcode = serial.GS1Barcode,
+                ExpectedBarcode = serial.GS1Barcode,
+                Message = "Verification successful"
+            };
+        }
+
+        // Simulation: read error
+        serial.Status = SerialNumberStatus.Rejected;
+        await _context.SaveChangesAsync();
+
+        _logger.LogWarning("Camera read error (simulated): {Serial}", serial.Serial);
+
+        return new VerifyResult
+        {
+            SerialNumberId = serialNumberId,
+            Success = false,
+            ScannedBarcode = SimulateCorruptedBarcode(serial.GS1Barcode),
+            ExpectedBarcode = serial.GS1Barcode,
+            Message = "Barcode could not be read or is invalid (simulated)"
+        };
+    }
+
+    /// <summary>
+    /// Verifies the printed serial numbers of a work order in batch
+    /// </summary>
+    public async Task<VerifyBatchResult> VerifyBatchAsync(Guid workOrderId)
+    {
+        var workOrder = await _context.WorkOrders
+            .Include(w => w.SerialNumbers)
+            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+
+        if (workOrder == null)
+            throw new ArgumentException("Work order not found");
+
+        // Take only serials in Printed status
+        var serialsToVerify = workOrder.SerialNumbers
+            .Where(s => s.Status == SerialNumberStatus.Printed)
+            .OrderBy(s => s.Serial)
+            .ToList();
+
+        var result = new VerifyBatchResult
+        {
+            Total = serialsToVerify.Count,
+            Details = new List<VerifyResult>()
+        };
+
+        _logger.LogInformation("Batch verification started: {WorkOrderId}, {Count} items", workOrderId, serialsToVerify.Count);
+
+        foreach (var serial in serialsToVerify)
+        {
+            var verifyResult = await VerifyAsync(serial.Id);
+            result.Details.Add(verifyResult);
+
+            if (verifyResult.Success)
+                result.Verified++;
+            else
+                result.Rejected++;
+        }
+
+        _logger.LogInformation("Batch verification completed: {Verified} verified, {Rejected} rejected",
+            result.Verified, result.Rejected);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Re-verifies a rejected serial (manual check)
+    /// </summary>
+    public async Task<VerifyResult> RetryVerifyAsync(Guid serialNumberId)
+    {
+        var serial = await _context.SerialNumbers
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+
+        if (serial == null)
+        {
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = false,
+                Message = "Serial number not found"
+            };
+        }
+
+        if (serial.Status != SerialNumberStatus.Rejected)
+        {
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = false,
+                ExpectedBarcode = serial.GS1Barcode,
+                Message = $"Only rejected serials can be retried. Current status: {serial.Status}"
+            };
+        }
+
+        // Manual check: always succeeds
+        serial.Status = SerialNumberStatus.Verified;
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Rejected serial manually verified: {Serial}", serial.Serial);
+
+        return new VerifyResult
+        {
+            SerialNumberId = serialNumberId,
+            Success = true,
+            ScannedBarcode = serial.GS1Barcode,
+            ExpectedBarcode = serial.GS1Barcode,
+            Message = "Manual verification successful"
+        };
+    }
+
+    /// <summary>
+    /// Validates the GS1 barcode format
+    /// </summary>
+    private static bool ValidateGS1Format(string barcode)
+    {
+        if (string.IsNullOrWhiteSpace(barcode))
+            return false;
+
+        // GS1 element string format: (01)GTIN(21)SERIAL(17)EXPIRY(10)LOT
+        // Check the AI codes
+        return barcode.Contains("(01)") && barcode.Contains("(21)");
+    }
+
+    /// <summary>
+    /// Generates a corrupted barcode for the simulation
+    /// </summary>
+    private string SimulateCorruptedBarcode(string original)
+    {
+        if (string.IsNullOrEmpty(original) || original.Length < 5)
+            return "???";
+
+        var chars = original.ToCharArray();
+        var pos = _random.Next(0, chars.Length);
+        chars[pos] = '?';
+        return new string(chars);
+    }
+}
