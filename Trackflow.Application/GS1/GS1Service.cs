@@ -62,14 +62,6 @@ public class GS1Service
     private static string FormatExpiry(DateTime expiryDate) => expiryDate.ToString("yyMMdd");
 
     /// <summary>
-    /// Calculates the GTIN check digit (GS1 mod-10 algorithm)
-    /// </summary>
-    public int CalculateGTINCheckDigit(string gtinWithoutCheckDigit)
-    {
-        return GS1CheckDigit.Calculate(gtinWithoutCheckDigit);
-    }
-
-    /// <summary>
     /// Checks whether a GTIN is valid
     /// </summary>
     public bool ValidateGTIN(string gtin)

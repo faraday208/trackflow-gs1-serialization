@@ -61,25 +61,26 @@ public class GS1ServiceTests
     [InlineData("0869000000001", 2)]
     // Same weights, last data digit 2: 2x3 + 9 + 18 + 8 = 41 -> check digit 9
     [InlineData("0869000000002", 9)]
-    public void CalculateGTINCheckDigit_WeightsFromTheRight(string dataDigits, int expected)
+    // The mod-10 routine is shared by GTIN, GLN and SSCC; the GLN entry point passes the digits straight through
+    public void CheckDigit_WeightsFromTheRight(string dataDigits, int expected)
     {
-        Assert.Equal(expected, _gs1.CalculateGTINCheckDigit(dataDigits));
+        Assert.Equal(expected, _gs1.CalculateGLNCheckDigit(dataDigits));
     }
 
     [Fact]
-    public void CalculateGTINCheckDigit_IsIndependentOfLeftPadding()
+    public void CheckDigit_IsIndependentOfLeftPadding()
     {
         Assert.Equal(
-            _gs1.CalculateGTINCheckDigit("03600029145"),
-            _gs1.CalculateGTINCheckDigit("0000003600029145"));
+            _gs1.CalculateGLNCheckDigit("03600029145"),
+            _gs1.CalculateGLNCheckDigit("0000003600029145"));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("12A4")]
-    public void CalculateGTINCheckDigit_ThrowsOnNonDigits(string input)
+    public void CheckDigit_ThrowsOnNonDigits(string input)
     {
-        Assert.Throws<ArgumentException>(() => _gs1.CalculateGTINCheckDigit(input));
+        Assert.Throws<ArgumentException>(() => _gs1.CalculateGLNCheckDigit(input));
     }
 
     [Fact]
