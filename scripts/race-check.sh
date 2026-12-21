@@ -67,12 +67,15 @@ check_digit() {
   echo $(((10 - sum % 10) % 10))
 }
 
+# The key reaches curl through a config stream (-K), not as an argument, so it never shows up in the process list.
+auth_config() { [ -z "$TRACKFLOW_API_KEY" ] || printf 'header = "X-Api-Key: %s"\n' "$TRACKFLOW_API_KEY"; }
+
 # call <scenario> <label> <method> <path> [json body]: records "scenario|label|status", prints the body to stdout.
 call() {
   local scenario=$1 label=$2 method=$3 path=$4 body=${5:-} out code
   out=$(mktemp -p "$WORK")
   code=$(curl -sS --max-time 60 -o "$out" -w '%{http_code}' -X "$method" "$API$path" \
-    -H 'Content-Type: application/json' ${TRACKFLOW_API_KEY:+-H "X-Api-Key: $TRACKFLOW_API_KEY"} ${body:+-d "$body"} 2>/dev/null) || code=000
+    -K <(auth_config) -H 'Content-Type: application/json' ${body:+-d "$body"} 2>/dev/null) || code=000
   echo "$scenario|$label|$code" >>"$WORK/results.txt"
   cat "$out"
   rm -f "$out"
@@ -194,7 +197,7 @@ race_sscc() {
   done
   wait
 }
-export -f check_digit call new_customer new_gtin new_product new_work_order_body race_customer race_product race_workorder race_gtinchange race_duplicate race_sscc
+export -f check_digit auth_config call new_customer new_gtin new_product new_work_order_body race_customer race_product race_workorder race_gtinchange race_duplicate race_sscc
 
 echo "race-check run $RUN: $N iterations x [$SCENARIOS], parallelism $PAR, API $API"
 if ! curl -fsS -o /dev/null --max-time 10 "$API/health/ready"; then

@@ -7,9 +7,10 @@ set -euo pipefail
 
 API="${1:-http://localhost:5101}"
 
-key=${TRACKFLOW_API_KEY:-}
+# The key is handed to curl through a config stream (-K), not as an argument, so it never shows up in the process list
+auth() { [ -z "${TRACKFLOW_API_KEY:-}" ] || printf 'header = "X-Api-Key: %s"\n' "$TRACKFLOW_API_KEY"; }
 
-post() { curl -fsS -X POST "$API$1" -H 'Content-Type: application/json' ${key:+-H "X-Api-Key: $key"} ${2:+-d "$2"}; }
+post() { curl -fsS -K <(auth) -X POST "$API$1" -H 'Content-Type: application/json' ${2:+-d "$2"}; }
 get()  { curl -fsS "$API$1"; }
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$1"; }
 
