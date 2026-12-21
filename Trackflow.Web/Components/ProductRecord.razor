@@ -1,7 +1,7 @@
 @* One product: its fields, its customer, and the work orders that make it. Read-only; the write actions of the API are shown locked. *@
 <section class="record" aria-labelledby="record-title">
     <h2 id="record-title">@Product.Name</h2>
-    <LockedActions GroupLabel="Product actions (locked)" Labels="@Actions" Verbs="edit or delete products" WriteProtected="WriteProtected" />
+    <LockedActions GroupLabel="Product actions (locked)" Labels="@Actions" Verbs="edit or delete products" WriteProtected="WriteProtected" ShowNote="false" />
     <dl class="record-fields">
         <div><dt>GTIN</dt><dd class="code">@Product.GTIN</dd></div>
         <div><dt>Customer</dt><dd><a href="customers/@Product.CustomerId">@Product.CustomerName</a></dd></div>
@@ -35,7 +35,7 @@
                         <th scope="col">Lot</th>
                         <th scope="col" class="num">Quantity</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Expiry</th>
+                        <th scope="col" class="hide-narrow">Expiry</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -45,7 +45,7 @@
                             <th scope="row" class="code"><a href="work-orders/@order.Id">@order.LotNumber</a></th>
                             <td class="num">@order.Quantity</td>
                             <td><StatusChip Text="@StatusChip.NameOf(order.Status)" Tone="@StatusChip.ToneOf(order.Status)" /></td>
-                            <td class="code">@order.ExpiryDate.ToString("yyyy-MM-dd")</td>
+                            <td class="code hide-narrow">@order.ExpiryDate.ToString("yyyy-MM-dd")</td>
                         </tr>
                     }
                 </tbody>

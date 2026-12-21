@@ -6,9 +6,12 @@
             <LockedAction Label="@label" />
         }
     </div>
-    <p class="locked-note">@(WriteProtected
-        ? "Write actions need an API key; visitors are read-only."
-        : "This panel is read-only; use the API to " + Verbs + ".")</p>
+    @if (ShowNote)
+    {
+        <p class="locked-note">@(WriteProtected
+            ? "Write actions need an API key; visitors are read-only."
+            : "This panel is read-only; use the API to " + Verbs + ".")</p>
+    }
 </div>
 
 @code {
@@ -17,4 +20,6 @@
     /// <summary>What the API offers instead, for the line shown when no key is needed (a list like "print, verify, aggregate or reset").</summary>
     [Parameter, EditorRequired] public string Verbs { get; set; } = "";
     [Parameter] public bool WriteProtected { get; set; } = true;
+    /// <summary>False where the screen already says it once, for example a record beside a list that has the note.</summary>
+    [Parameter] public bool ShowNote { get; set; } = true;
 }

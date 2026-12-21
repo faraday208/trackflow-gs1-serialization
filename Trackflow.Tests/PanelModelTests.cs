@@ -133,6 +133,30 @@ public class StatusCountsTests
     }
 
     [Fact]
+    public void A_step_counts_the_serials_that_reached_it_not_those_still_in_it()
+    {
+        // 2 generated, 1 printed, 1 verified, 3 aggregated, 1 rejected (a rejected serial was printed and inspected, never verified)
+        var counts = new StatusCounts(2, 1, 1, 3, 1);
+
+        Assert.Equal(8, counts.Reached(SerialNumberStatus.Generated));
+        Assert.Equal(6, counts.Reached(SerialNumberStatus.Printed));
+        Assert.Equal(4, counts.Reached(SerialNumberStatus.Verified));
+        Assert.Equal(3, counts.Reached(SerialNumberStatus.Aggregated));
+        Assert.Equal(1, counts.Reached(SerialNumberStatus.Rejected));
+    }
+
+    [Fact]
+    public void A_completed_order_shows_every_step_full_and_no_rejected_step()
+    {
+        var counts = new StatusCounts(0, 0, 0, 25, 0);
+
+        Assert.All(
+            new[] { SerialNumberStatus.Generated, SerialNumberStatus.Printed, SerialNumberStatus.Verified, SerialNumberStatus.Aggregated },
+            status => Assert.Equal(25, counts.Reached(status)));
+        Assert.Equal(0, counts.Reached(SerialNumberStatus.Rejected));
+    }
+
+    [Fact]
     public void No_serials_count_as_zero_everywhere()
     {
         Assert.Equal(new StatusCounts(0, 0, 0, 0, 0), StatusCounts.From([]));

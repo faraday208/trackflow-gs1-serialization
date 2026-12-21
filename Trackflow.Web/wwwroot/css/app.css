@@ -192,7 +192,8 @@ button.link:hover { text-decoration-thickness: 2px; }
 /* Work order identity row */
 .identity { padding-bottom: var(--sp-3); }
 .identity-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); margin-bottom: var(--sp-3); }
-.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.fields { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); }
+.fields > div { flex: 0 1 auto; min-width: 0; max-width: 24rem; }
 .fields dt { font-size: var(--fs-xs); color: var(--ink-soft); }
 .fields dd { font-weight: 500; }
 
@@ -207,7 +208,7 @@ button.link:hover { text-decoration-thickness: 2px; }
 
 /* Two columns: hierarchy left, selected label right (sticky) */
 .columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-5) var(--sp-6); padding-top: var(--sp-4); align-items: start; }
-.detail-pane { position: sticky; top: var(--sp-4); min-width: 0; }
+.detail-pane { position: sticky; top: var(--sp-4); min-width: 0; scroll-margin-top: var(--sp-3); }
 .tree-pane { min-width: 0; }
 .tree-empty { color: var(--ink-soft); }
 
@@ -250,10 +251,11 @@ button.link:hover { text-decoration-thickness: 2px; }
 .label-fields dd { font-weight: 500; }
 .label-sscc { text-align: center; }
 .label-sscc .label-caption { text-align: left; }
-.sscc-barcode { display: block; width: 100%; height: 4.25rem; object-fit: contain; margin: var(--sp-1) 0; }
-.sscc-line { margin: var(--sp-2) 0 0; max-width: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 var(--sp-2); }
-.sscc-ai { font-size: var(--fs-1); }
-.sscc-digits { font-size: var(--fs-3); font-weight: 700; letter-spacing: 0; }
+.sscc-barcode { display: block; width: 100%; height: auto; max-height: 8rem; object-fit: contain; margin: var(--sp-1) 0; }
+/* (00) and the 18 digits stay on one line down to 320px; this is the one fluid size in the panel */
+.sscc-line { margin: var(--sp-2) 0 0; max-width: none; display: flex; flex-wrap: nowrap; white-space: nowrap; justify-content: center; align-items: baseline; gap: 0 0.4em; font-size: clamp(1.1rem, 5.6vw, var(--fs-3)); }
+.sscc-ai { font-size: 0.7em; }
+.sscc-digits { font-size: 1em; font-weight: 700; letter-spacing: 0; }
 
 .label-symbol { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
 .datamatrix { width: 9rem; height: 9rem; flex: none; image-rendering: pixelated; background: var(--paper); }
@@ -301,7 +303,8 @@ button.link:hover { text-decoration-thickness: 2px; }
 .trace-none, .trace-note { max-width: 60ch; }
 .trace-note { margin-top: var(--sp-4); color: var(--ink-soft); font-size: var(--fs-xs); }
 .trace-matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 38rem), 1fr)); gap: var(--sp-5); align-items: start; margin: 0; padding: 0; list-style: none; }
-.label.trace-match { max-width: 52rem; }
+/* A trace match is a result, not a label: heavy top rule and hairline sides, so the 3px ink frame means "label" only */
+.label.trace-match { max-width: 52rem; border: 0; border-top: var(--rule-heavy); border-left: var(--rule-hair); border-right: var(--rule-hair); border-bottom: var(--rule-hair); }
 .trace-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
 .trace-title h3 { margin: 0; font-size: var(--fs-1); }
 .trace-match .label-fields > div { grid-template-columns: 6.5rem minmax(0, 1fr); }
@@ -318,6 +321,8 @@ button.link:hover { text-decoration-thickness: 2px; }
 .chain-flag { font-size: var(--fs-xs); font-weight: 700; color: var(--accent); }
 .chain-open { margin-left: auto; }
 .chain-sub { flex-basis: 100%; color: var(--ink-soft); }
+.chain-id { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.chain-state { display: contents; }
 .forms h2 { margin-bottom: var(--sp-2); }
 .forms-list { max-width: 52rem; border-top: var(--rule-heavy); }
 .forms-list > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: var(--rule-hair); }
@@ -363,9 +368,31 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
     .columns-list:not(.has-selection) .detail-empty { display: none; }
     .hide-narrow { display: none; }
     .data-table th, .data-table td { padding-left: var(--sp-2); padding-right: var(--sp-2); }
-    .field-row { flex-wrap: wrap; }
     .forms-list > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .record-fields > div { grid-template-columns: 7rem minmax(0, 1fr); }
+}
+
+/* Touch: rows of the hierarchy reach the 44px target size. PackTree measures the row, so Virtualize follows this value. */
+@media (pointer: coarse) {
+    :root { --row-height: 2.75rem; }
+}
+
+@media (max-width: 30rem) {
+    /* Trace chain: icon and label, code and Open on the first line; meta, status and flag on the second */
+    .chain-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-2); padding-left: calc(var(--depth) * 0.75rem + var(--sp-2)); }
+    .chain-id { grid-column: 1; grid-row: 1; }
+    .chain-code { grid-column: 2; grid-row: 1; min-width: 0; }
+    .chain-open { grid-column: 3; grid-row: 1; margin-left: 0; }
+    .chain-state { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+    .chain-state:empty { display: none; }
+    .chain-sub { grid-column: 1 / -1; grid-row: 3; }
+}
+
+@media (max-width: 22.5rem) {
+    /* Too narrow for an 18-digit SSCC next to the label and Open: the code gets a line of its own */
+    .chain-code { grid-column: 1 / -1; grid-row: 2; }
+    .chain-state { grid-row: 3; }
+    .chain-sub { grid-row: 4; }
 }
 
 @media (prefers-reduced-motion: reduce) {

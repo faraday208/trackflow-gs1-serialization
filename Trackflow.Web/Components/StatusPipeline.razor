@@ -1,15 +1,17 @@
-@* The serials' lifecycle as it exists in the API: generated, printed, verified, aggregated; rejected only when there are any. *@
+@* The serials' lifecycle as it exists in the API: generated, printed, verified, aggregated; rejected only when there are any.
+   Each step shows how many serials have reached it (see StatusCounts.Reached), so a finished order does not read as "nothing was printed". *@
 <section aria-label="Serial numbers by status">
     <ol class="steps">
         @foreach (var status in Steps)
         {
-            var count = Counts.For(status);
+            var count = Counts.Reached(status);
             <li class="@(count == 0 ? "step step-empty" : "step")">
                 <StatusChip Text="@status.ToString()" Tone="@StatusChip.ToneOf(status)" />
-                <span class="step-count">@count<span class="visually-hidden"> serials @status.ToString().ToLowerInvariant()</span></span>
+                <span class="step-count">@count<span class="visually-hidden"> serials @(status == SerialNumberStatus.Rejected ? "rejected" : "reached " + status.ToString().ToLowerInvariant())</span></span>
             </li>
         }
     </ol>
+    <p class="steps-caption">Each step counts the serials that have reached it, so Printed includes serials already verified or packed. Rejected serials were printed but failed the camera check.</p>
 </section>
 
 @code {

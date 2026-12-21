@@ -1,10 +1,45 @@
 # Trackflow
 
-A GS1 serialization and aggregation **simulation** built with .NET 10.
+A GS1 serialization and aggregation **simulation** built with .NET 10. It is a demo project: the printer, camera and PLC are software, and it is not a certified or production GS1 implementation.
 
-Trackflow models what a line-level serialization system does on a packaging line: it takes a work order, generates a serial number for every unit, builds the GS1 element string that would be printed on it, pretends to print and camera-verify each code, and then aggregates the verified units into boxes and pallets identified by SSCCs. For every unit it can also render the GS1 DataMatrix symbol that would be printed on the pack.
+**Live demo: https://trackflow.ahmetfarukalacam.com** (sample data of a fictional company, reset every night; reading needs no key)
 
-This is a demo project. There is no real printer, camera or PLC behind it — those parts are simulated in software — and it is not a certified or production GS1 implementation.
+![The web panel: a completed work order with its pallet, box and serial hierarchy and the SSCC label of pallet 1](docs/panel-work-order.png)
+
+## What it shows
+
+Each point below is backed by code in this repository.
+
+- **Serial numbers to pallets.** A work order generates a serial number and a GS1 element string per unit, simulates printing and camera verification, and aggregates verified units into boxes and pallets with SSCCs (`Trackflow.Application`).
+- **SSCC allocation under concurrency.** References come from a counter per company prefix; `scripts/race-check.sh` fires deletes, creates, duplicates and aggregations at the same moment against a running stack and checks the database for orphans, duplicate values and colliding SSCCs.
+- **One error contract.** Every error is RFC 7807 `application/problem+json`, with status codes that follow the failure (`400`, `404`, `409`); see [Errors](#errors).
+- **Typed JSON and OpenAPI 3.1.** Enums are strings, expiry is a date, instants carry `+00:00`, required request fields are enforced, and the generated OpenAPI 3.1 document is pinned by tests.
+- **Request cancellation.** A client that disconnects cancels the work down to the database call, and a cancelled write leaves nothing partial.
+- **EPCIS 2.0 export** of a work order (commissioning, inspection and packing events), checked against the EPCIS JSON schema by `scripts/epcis-validate.sh`.
+- **A Blazor WebAssembly panel** (`Trackflow.Web`), served by the API at `/`: work order hierarchy, DataMatrix and logistic labels drawn in the browser, trace by SSCC or serial number, products and customers. It reads only; write actions are shown locked.
+- **995 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
+
+A serial number selected in the panel, with its DataMatrix symbol and element string:
+
+![A serial number in the panel: GS1 DataMatrix, element string and application identifiers](docs/panel-serial.png)
+
+The trace screen finds a code across all work orders:
+
+![A trace result: work order, product, customer and the chain from pallet to unit](docs/panel-trace.png)
+
+## Run it locally
+
+Needs the .NET 10 SDK. This runs the API and the panel on SQLite with sample data and no API key (Development environment):
+
+```bash
+git clone https://github.com/faraday208/trackflow-gs1-serialization.git && cd trackflow-gs1-serialization
+export Database__Provider=Sqlite ConnectionStrings__DefaultConnection="Data Source=trackflow.db" Demo__Enabled=true
+dotnet run --project Trackflow.API --launch-profile http
+```
+
+Then open http://localhost:5101 (the panel; the API docs are at `/swagger`). For the SQL Server stack with Docker Compose see [Running it](#running-it).
+
+The terminal walkthrough `scripts/demo.sh` runs the same flow through the API (customer, product, work order, print, verify, aggregate, DataMatrix, ZPL, EPCIS):
 
 ![Demo run: customer, product, work order, print, verify, aggregate, DataMatrix](docs/demo.gif)
 
@@ -55,7 +90,7 @@ Trackflow.Infrastructure  EF Core DbContext, entity configurations, migrations (
 Trackflow.Shared          DTOs and enums shared by the API, the web panel and the client
 Trackflow.Web             Blazor WebAssembly panel (work orders, trace, products, customers), served by the API at `/`
 Trackflow.API             ASP.NET Core Web API, hosts the panel, OpenAPI document + Swagger UI, health checks
-Trackflow.Client          Windows Forms operator client that talks to the API
+Trackflow.Client          Windows Forms operator client; kept working against the API but frozen, the web panel is the main interface
 Trackflow.Tests           xUnit tests (GS1 logic and services on in-memory SQLite)
 ```
 
@@ -72,6 +107,7 @@ docker compose up -d --build
 
 | Service | Address |
 |---|---|
+| Web panel | http://localhost:5101 |
 | Swagger UI | http://localhost:5101/swagger |
 | Health | http://localhost:5101/health (also `/health/ready` and `/health/live`) |
 | SQL Server | localhost:1433 (bound to 127.0.0.1) |
@@ -186,7 +222,18 @@ dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 
 The API tests (authentication and every controller) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation. The printer and camera simulations fail units at random and the random source is not injectable, so their tests assert the invariants that hold for every outcome (status matches the reported result, counts add up) and use tampered barcodes and the manual retry for the deterministic paths.
 
-Measured line coverage is about 99% and branch coverage about 94% (980 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
+Measured on 2026-12-22 with `dotnet test -c Release --collect:"XPlat Code Coverage"` (995 tests, Cobertura report, lines and branches summed per assembly). Without EF Core migrations and compiler-generated code (the OpenAPI XML-comment support and regular expression sources) line coverage is 98.8% and branch coverage 94.6% across the five server assemblies; per assembly:
+
+| Assembly | Lines | Branches |
+|---|---|---|
+| Trackflow.Application | 99.4% | 98.4% |
+| Trackflow.Shared | 100% | 95.2% |
+| Trackflow.Infrastructure | 98.3% | 81.0% |
+| Trackflow.API | 97.7% | 92.2% |
+| Trackflow.Domain | 96.3% | no branches |
+| Trackflow.Web (Blazor panel) | 73.8% | 70.7% |
+
+The panel figure is low on purpose to report: bUnit renders the tree, the record and trace components and the model classes, but the page components, the label components and the layout are only exercised in a browser (checked by hand in headless Chrome, not by tests). Counting everything, including generated code, the five server assemblies are at 96.3% lines and 87.4% branches. The figures move by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
 
 ```bash
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverage" --results-directory TestResults \

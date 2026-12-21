@@ -1,7 +1,7 @@
 @* One customer: its fields and its products. Read-only; the write actions of the API are shown locked. *@
 <section class="record" aria-labelledby="record-title">
     <h2 id="record-title">@Customer.CompanyName</h2>
-    <LockedActions GroupLabel="Customer actions (locked)" Labels="@Actions" Verbs="edit or delete customers" WriteProtected="WriteProtected" />
+    <LockedActions GroupLabel="Customer actions (locked)" Labels="@Actions" Verbs="edit or delete customers" WriteProtected="WriteProtected" ShowNote="false" />
     <dl class="record-fields">
         <div><dt>GLN</dt><dd class="code">@Customer.GLN</dd></div>
         <div><dt>Company prefix</dt><dd><span class="code">@CompanyPrefix</span> <span class="record-hint">First 7 digits of the GLN; the SSCCs of this customer's boxes and pallets start with 0 and this prefix.</span></dd></div>

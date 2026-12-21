@@ -36,7 +36,7 @@
         <ul role="group">
             @if (Node.Children.Count > Tree.VirtualizeThreshold)
             {
-                <Virtualize Items="Node.Children" ItemSize="32" SpacerElement="li" Context="child">
+                <Virtualize Items="Node.Children" ItemSize="Tree.RowHeight" SpacerElement="li" Context="child">
                     <PackTreeNode Node="child" Tree="Tree" EffectiveFocusKey="@EffectiveFocusKey" @key="child.Key" />
                 </Virtualize>
             }
@@ -70,6 +70,12 @@
     private Task OnRowClick()
     {
         Tree.Focused(Node);
+        // A click on the row that is already selected opens or closes it; the first click selects without opening
+        if (Node.Selectable && Tree.SelectedKey == Node.Key && Node.IsExpandable)
+        {
+            Tree.Toggle(Node);
+            return Task.CompletedTask;
+        }
         if (Node.Selectable)
             return Tree.Select(Node);
         Tree.Toggle(Node);

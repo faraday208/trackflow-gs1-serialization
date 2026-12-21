@@ -7,7 +7,8 @@
     border-left: var(--rule-hair);
 }
 .step:first-child { border-left: 0; padding-left: 0; }
-.step-count { font-size: var(--fs-1); font-weight: 700; font-variant-numeric: tabular-nums; }
+.step-count { font-size: var(--fs-3); line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.steps-caption { margin: var(--sp-2) 0 0; max-width: none; font-size: var(--fs-xs); color: var(--ink-soft); }
 .step-empty .step-count { color: var(--ink-soft); font-weight: 400; }
 
 @media (max-width: 30rem) {

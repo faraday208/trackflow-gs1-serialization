@@ -1,0 +1,17 @@
+// Small helpers the panel calls through JS interop.
+window.trackflow = {
+    // Height in pixels of the first row of the hierarchy; the stylesheet decides it, Virtualize has to agree.
+    rowHeight: function (tree) {
+        var row = tree && tree.querySelector ? tree.querySelector('.row') : null;
+        return row ? row.getBoundingClientRect().height : 0;
+    },
+
+    // After a user selection on a narrow screen the columns are stacked and the label sits below the tree: bring it into view.
+    revealDetail: function () {
+        if (!window.matchMedia('(max-width: 56.25em)').matches) return;
+        var pane = document.querySelector('.detail-pane');
+        if (!pane) return;
+        var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        pane.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+    }
+};

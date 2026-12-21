@@ -7,7 +7,7 @@ ul { margin: 0; padding: 0; list-style: none; }
     align-items: center;
     gap: var(--sp-2);
     height: var(--row-height);
-    padding: 0 var(--sp-2) 0 calc((var(--level) - 1) * 1.25rem + var(--sp-1));
+    padding: 0 var(--sp-2) 0 calc((var(--level) - 1) * 1.25rem);
     border-bottom: var(--rule-hair);
     cursor: pointer;
     user-select: none;
@@ -17,7 +17,8 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* Focus is the ink ring inside the row, selection the accent ring and wash: a focused row that is not selected never looks selected */
 li:focus-visible > .row { outline: 2px solid var(--ink); outline-offset: -4px; }
 
-.twisty { display: inline-flex; width: 1.25rem; height: 1.25rem; align-items: center; justify-content: center; flex: none; }
+/* The whole 2rem column of the row is the target of the chevron */
+.twisty { display: inline-flex; width: 2rem; height: var(--row-height); align-items: center; justify-content: center; flex: none; }
 .twisty ::deep .icon { transition: transform var(--t-quick) var(--ease); }
 .twisty-open ::deep .icon { transform: rotate(90deg); }
 

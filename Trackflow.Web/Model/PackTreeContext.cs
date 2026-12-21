@@ -14,4 +14,9 @@ public sealed class PackTreeContext
     public required Action<PackNode> Focused { get; init; }
     /// <summary>A node with more children than this renders them through <c>Virtualize</c>.</summary>
     public int VirtualizeThreshold { get; init; } = 100;
+    /// <summary>
+    /// Height of a row in pixels, measured from the rendered row (the stylesheet owns it: <c>--row-height</c>, taller for touch).
+    /// <c>Virtualize</c> needs it to lay out the rows it does not render; the default is the desktop height until the first measurement.
+    /// </summary>
+    public float RowHeight { get; set; } = 32;
 }

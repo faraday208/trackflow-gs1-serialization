@@ -44,7 +44,7 @@
                 <LogisticLabel Node="Node" Detail="Detail" />
             }
             <figcaption>
-                This is an on-screen rendering of the unit's data, drawn by the panel. The label a printer would receive is the ZPL
+                This is an on-screen rendering of this @KindName's data, drawn by the panel. The label a printer would receive is the ZPL
                 the API returns:
                 <a href="@(Node.Kind == PackNodeKind.Serial ? TrackflowApi.SerialZplUrl(Node.Id!.Value) : TrackflowApi.PackingUnitZplUrl(Node.Id!.Value))" target="_blank" rel="noopener">open the ZPL label<Icon Name="external" Size="12" /></a>
             </figcaption>
@@ -56,4 +56,11 @@
     [Parameter, EditorRequired] public WorkOrderDetailDto Detail { get; set; } = null!;
     [Parameter] public PackNode? Node { get; set; }
     [Parameter] public EventCallback<PackNode> OnSelect { get; set; }
+
+    private string KindName => Node?.Kind switch
+    {
+        PackNodeKind.Pallet => "pallet",
+        PackNodeKind.Box => "box",
+        _ => "serial number"
+    };
 }

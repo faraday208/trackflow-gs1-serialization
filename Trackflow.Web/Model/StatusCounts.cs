@@ -25,6 +25,23 @@ public sealed record StatusCounts(int Generated, int Printed, int Verified, int 
         return new StatusCounts(generated, printed, verified, aggregated, rejected);
     }
 
+    /// <summary>
+    /// How many serials have reached a step of the line, not how many are in it right now. The lifecycle is
+    /// Generated, Printed, then the camera check, which ends in Verified or Rejected; only verified serials are
+    /// aggregated, and a rejected one can be checked again by hand (it then becomes Verified). So a rejected serial
+    /// has been printed but never verified, and an aggregated one has passed every step before it.
+    /// Rejected is not a step on the way: it is the number of serials that failed the check and are still waiting.
+    /// </summary>
+    public int Reached(SerialNumberStatus status) => status switch
+    {
+        SerialNumberStatus.Generated => Total,
+        SerialNumberStatus.Printed => Printed + Verified + Aggregated + Rejected,
+        SerialNumberStatus.Verified => Verified + Aggregated,
+        SerialNumberStatus.Aggregated => Aggregated,
+        SerialNumberStatus.Rejected => Rejected,
+        _ => 0
+    };
+
     public int For(SerialNumberStatus status) => status switch
     {
         SerialNumberStatus.Generated => Generated,

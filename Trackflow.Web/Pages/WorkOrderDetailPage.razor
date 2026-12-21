@@ -3,6 +3,7 @@
 @inject TrackflowApi Api
 @inject PanelMeta Meta
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
 
 <PageTitle>@(_detail is null ? "Work order" : $"Work order {_detail.LotNumber}") - Trackflow</PageTitle>
 
@@ -53,6 +54,7 @@
     private bool _writeProtected = true;
     private Guid _loadedId;
     private CancellationTokenSource? _cts;
+    private bool _revealDetail;
 
     [Parameter] public Guid Id { get; set; }
 
@@ -111,10 +113,22 @@
             : NodeId is null ? _tree.DefaultSelection() : null;
     }
 
+    /// <summary>After a selection by the user (not the first load, not an address that is opened) a stacked layout scrolls to the label.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_revealDetail || _selected is null)
+            return;
+        _revealDetail = false;
+        await Js.InvokeVoidAsync("trackflow.revealDetail");
+    }
+
     private Task Select(PackNode node)
     {
         if (node.Id is { } id)
+        {
+            _revealDetail = true;
             Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("node", id), replace: true);
+        }
         return Task.CompletedTask;
     }
 

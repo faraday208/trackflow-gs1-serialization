@@ -1,7 +1,9 @@
+using System.IO.Compression;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -44,6 +46,23 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(limitsOptions.ToWorkOrderLimits());
 builder.Services.AddTrackflowForwardedHeaders(proxyOptions);
 builder.Services.AddTrackflowRateLimiting(rateLimitOptions);
+
+// Response compression for the API's data: a 2,000-unit work order detail is about 430 KB of JSON and compresses to a few percent of that.
+// It is enabled for HTTPS too, which the framework leaves off by default because of BREACH (an attacker who can make the server reflect
+// chosen text next to a secret in the same compressed response can recover the secret from the size). That does not apply here: no
+// response carries a token or other secret, the API key only travels in a request header and never appears in a body, there are no
+// cookies or anti-forgery tokens, and the endpoints are read-only data that any visitor of the demo may fetch anyway. Only data and
+// error bodies are listed; the panel's static files are not (the Blazor files are already stored compressed and are served with their
+// own Content-Encoding, which the middleware never compresses a second time).
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ["application/json", "application/problem+json", "image/svg+xml"];
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 
 if (demoOptions.Enabled)
 {
@@ -207,6 +226,7 @@ app.UseTrackflowForwardedHeaders(proxyOptions);
 // Routing runs first so that the panel's shell is only served for an address that matches no endpoint of the API.
 app.UseRouting();
 app.UseTrackflowPanel();
+app.UseResponseCompression(); // after the panel's static files (they are stored compressed already), before everything that writes an API body
 if (demoOptions.Enabled)
     app.UseMiddleware<DemoResetMiddleware>();
 app.UseTrackflowRateLimiting(rateLimitOptions);

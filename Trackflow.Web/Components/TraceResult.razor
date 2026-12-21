@@ -32,34 +32,38 @@
                             {
                                 <li class="@(row.Matched ? "chain-row chain-row-match" : row.Absent ? "chain-row chain-row-absent" : "chain-row")" style="--depth: @row.Depth"
                                     aria-current="@(row.Matched ? "true" : null)">
-                                    @if (row.Icon is not null)
-                                    {
-                                        <Icon Name="@row.Icon" />
-                                    }
-                                    <span class="chain-label">@row.Label</span>
+                                    <span class="chain-id">
+                                        @if (row.Icon is not null)
+                                        {
+                                            <Icon Name="@row.Icon" />
+                                        }
+                                        <span class="chain-label">@row.Label</span>
+                                    </span>
                                     @if (row.Code is not null)
                                     {
                                         <span class="code chain-code">@row.Code</span>
                                     }
-                                    @if (row.Meta is not null)
-                                    {
-                                        <span class="chain-meta">@row.Meta</span>
-                                    }
-                                    @if (row.Status is { } status)
-                                    {
-                                        <StatusChip Text="@status.ToString()" Tone="@StatusChip.ToneOf(status)" />
-                                    }
-                                    @if (row.Matched)
-                                    {
-                                        <span class="chain-flag">Matched</span>
-                                    }
+                                    <span class="chain-state">
+                                        @if (row.Meta is not null)
+                                        {
+                                            <span class="chain-meta">@row.Meta</span>
+                                        }
+                                        @if (row.Status is { } status)
+                                        {
+                                            <StatusChip Text="@status.ToString()" Tone="@StatusChip.ToneOf(status)" />
+                                        }
+                                        @if (row.Matched)
+                                        {
+                                            <span class="chain-flag">Matched</span>
+                                        }
+                                    </span>
                                     @if (row.NodeId is { } nodeId)
                                     {
                                         <a class="chain-open" href="work-orders/@match.WorkOrder.Id?node=@nodeId">Open<span class="visually-hidden"> @row.Label.ToLowerInvariant() @row.Code in the work order</span></a>
                                     }
                                     @if (row.ElementString is not null)
                                     {
-                                        <span class="code chain-sub">@row.ElementString</span>
+                                        <span class="code chain-sub">@foreach (var ai in Gs1ElementString.Parse(row.ElementString)) { <span class="element-ai">(@ai.Ai)@ai.Value</span> }</span>
                                     }
                                 </li>
                             }

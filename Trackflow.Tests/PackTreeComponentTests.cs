@@ -83,6 +83,56 @@ public class PackTreeComponentTests : BunitContext
     }
 
     [Fact]
+    public void Clicking_the_row_that_is_already_selected_opens_and_closes_it_but_the_first_click_only_selects()
+    {
+        var tree = RenderPackTree();
+        var row = () => tree.FindAll("[role=treeitem] > .row").Single(r => r.TextContent.Contains("Box 1"));
+
+        row().Click(); // not selected yet: selects, stays closed
+        Assert.Equal("false", Row(tree, "Box 1").GetAttribute("aria-expanded"));
+
+        tree.Render(p => p.Add(c => c.SelectedId, _selected[0].Id));
+        row().Click(); // selected: opens
+        Assert.Equal("true", Row(tree, "Box 1").GetAttribute("aria-expanded"));
+        row().Click(); // and closes again
+        Assert.Equal("false", Row(tree, "Box 1").GetAttribute("aria-expanded"));
+        Assert.Single(_selected); // none of the later clicks selected again
+    }
+
+    [Fact]
+    public void A_selected_row_without_children_does_not_toggle_and_selects_again()
+    {
+        var serial = _model.FindById(_box1.Id)!.Children[0];
+        var tree = RenderPackTree(serial.Id);
+
+        tree.FindAll("[role=treeitem] > .row").Single(r => r.TextContent.Contains(serial.Title)).Click();
+
+        Assert.Equal(serial.Title, Assert.Single(_selected).Title);
+    }
+
+    [Fact]
+    public void The_twisty_toggles_without_selecting_and_a_leaf_has_an_inert_one()
+    {
+        var tree = RenderPackTree();
+
+        tree.FindAll("[role=treeitem] > .row .twisty")[1].Click(); // Box 1
+        Assert.Equal("true", Row(tree, "Box 1").GetAttribute("aria-expanded"));
+        Assert.Empty(_selected);
+        Assert.Equal(5, tree.FindAll(".node-leaf > .row .twisty-none").Count); // the 3 serials of Box 1 and the 2 loose ones
+    }
+
+    [Fact]
+    public void The_tree_asks_the_browser_for_the_row_height_once_so_virtualization_follows_the_stylesheet()
+    {
+        JSInterop.Setup<float>("trackflow.rowHeight", _ => true).SetResult(44);
+
+        var tree = RenderPackTree();
+        tree.Render(p => p.Add(c => c.SelectedId, _model.Roots[0].Id)); // a later render does not measure again
+
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == "trackflow.rowHeight");
+    }
+
+    [Fact]
     public void A_selection_from_the_address_opens_the_ancestors_of_a_serial()
     {
         var serial = _model.FindById(_box1.Id)!.Children[1];

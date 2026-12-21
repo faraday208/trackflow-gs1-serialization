@@ -5,7 +5,7 @@
 }
 else
 {
-    <ul class="tree" role="tree" aria-label="Packing hierarchy" @onkeydown="OnKeyDown">
+    <ul class="tree" role="tree" aria-label="Packing hierarchy" @onkeydown="OnKeyDown" @ref="_list">
         @foreach (var root in Model.Roots)
         {
             <PackTreeNode Node="root" Tree="_context" EffectiveFocusKey="@_effectiveFocus" @key="root.Key" />
@@ -15,9 +15,12 @@ else
 
 @code {
     private PackTreeContext _context = null!;
+    private ElementReference _list;
     private PackTreeModel? _initializedFor;
     private Guid? _lastSelectedId;
     private string? _effectiveFocus;
+
+    [Inject] private IJSRuntime Js { get; set; } = null!;
 
     [Parameter, EditorRequired] public PackTreeModel Model { get; set; } = null!;
     [Parameter] public Guid? SelectedId { get; set; }
@@ -53,6 +56,19 @@ else
         }
 
         _effectiveFocus = VisibleFocusKey();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Model.Roots.Count == 0)
+            return;
+        // The stylesheet owns the row height (taller on touch screens); Virtualize is told what was measured
+        var height = await Js.InvokeAsync<float>("trackflow.rowHeight", _list);
+        if (height > 0 && Math.Abs(height - _context.RowHeight) > 0.5)
+        {
+            _context.RowHeight = height;
+            StateHasChanged();
+        }
     }
 
     /// <summary>Pallets and groups open; boxes closed. A big group of loose serials stays closed too.</summary>
