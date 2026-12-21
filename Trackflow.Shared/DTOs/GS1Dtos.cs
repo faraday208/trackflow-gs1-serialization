@@ -9,7 +9,7 @@ public sealed record ParseGS1Dto
     /// Bracketed form, e.g. (01)04006381333931(21)0000000001, or raw scanner data with an optional
     /// symbology identifier (]d2, ]C1, ]Q3) and GS (ASCII 29) after variable-length elements
     /// </summary>
-    public string Data { get; init; } = string.Empty;
+    public required string Data { get; init; }
 }
 
 /// <summary>

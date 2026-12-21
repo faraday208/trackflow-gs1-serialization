@@ -12,14 +12,14 @@ public sealed record ProductDto
 
 public sealed record CreateProductDto
 {
-    public Guid CustomerId { get; init; }
-    public string GTIN { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
+    public required Guid CustomerId { get; init; }
+    public required string GTIN { get; init; }
+    public required string Name { get; init; }
 }
 
 public sealed record UpdateProductDto
 {
-    public Guid CustomerId { get; init; }
-    public string GTIN { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
+    public required Guid CustomerId { get; init; }
+    public required string GTIN { get; init; }
+    public required string Name { get; init; }
 }

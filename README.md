@@ -53,7 +53,7 @@ Trackflow.Domain          Entities: Customer, Product, WorkOrder, SerialNumber, 
 Trackflow.Application     GS1 logic (check digits, element strings, SSCC, DataMatrix) and services
 Trackflow.Infrastructure  EF Core DbContext, entity configurations, migrations (SQL Server; the live demo uses SQLite)
 Trackflow.Shared          DTOs and enums shared by the API and the client
-Trackflow.API             ASP.NET Core Web API, Swagger, health checks
+Trackflow.API             ASP.NET Core Web API, OpenAPI document + Swagger UI, health checks
 Trackflow.Client          Windows Forms operator client that talks to the API
 Trackflow.Tests           xUnit tests (GS1 logic and services on in-memory SQLite)
 ```
@@ -95,7 +95,7 @@ scripts/demo.sh
 
 `scripts/race-check.sh` is the concurrency proof: against the running stack it fires deletes and creates of parent and child at the same moment (checking SQL Server, or the SQLite file of the demo stack with `-d sqlite`, for orphans: live rows under soft-deleted parents), simultaneous creates with the same GLN or GTIN (exactly one wins, the other gets 409), and simultaneous aggregations of several work orders of one company (no duplicate SSCC). It exits non-zero on any integrity violation, 5xx or unexpected answer.
 
-Or explore the endpoints in Swagger UI:
+Or explore the endpoints in Swagger UI (the page at `/swagger` renders the OpenAPI document that ASP.NET Core generates at `/swagger/v1/swagger.json`, so generated clients and other tools can read the same file):
 
 ![Swagger UI](docs/swagger.png)
 
@@ -149,6 +149,7 @@ curl -X POST $API/api/gs1/parse -H 'Content-Type: application/json' \
 - **Enums are strings** with the member names as declared: work order `status` is `Created`, `InProgress`, `Completed` or `Cancelled`, serial number `status` is `Generated`, `Printed`, `Verified`, `Rejected` or `Aggregated`, packing unit `type` is `Box` or `Pallet`. A number is rejected with `400`.
 - **Timestamps** (`createdAt`, `printedAt`, `startedAt`, `stoppedAt`, health `timestamp`) are UTC with an explicit offset: `"2026-12-21T18:09:04.5721811+00:00"`.
 - **`expiryDate`** is a calendar date, `"2028-06-30"`, without time or time zone; a value with a time component is rejected with `400`.
+- **Required fields.** A request body must contain every field that has no documented default; leaving one out, or sending `null`, answers `400` and `errors` has one entry per field (`"ExpiryDate": ["The ExpiryDate field is required."]`). Optional: `description` of customers, and `serialStart` (default `1`), `boxCapacity` (`10`) and `palletCapacity` (`10`) of a work order. The OpenAPI document lists the same `required` and `default` for every request schema.
 
 ```json
 { "id": "...", "lotNumber": "LOT2026A", "expiryDate": "2028-06-30", "status": "InProgress", "createdAt": "2026-12-21T18:09:04.5721811+00:00" }
@@ -172,7 +173,7 @@ dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 
 The API tests (authentication and every controller) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation. The printer and camera simulations fail units at random and the random source is not injectable, so their tests assert the invariants that hold for every outcome (status matches the reported result, counts add up) and use tampered barcodes and the manual retry for the deterministic paths.
 
-Measured line coverage is about 99% and branch coverage about 94% (681 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
+Measured line coverage is about 99% and branch coverage about 94% (797 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
 
 ```bash
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverage" --results-directory TestResults \
@@ -307,7 +308,7 @@ Every error response is RFC 7807 `application/problem+json` with `status`, `titl
 
 | Status | Meaning | Examples |
 |---|---|---|
-| `400` | The request itself is invalid, or a resource named in the body does not exist | bad GTIN or GLN, quantity of 0, empty box, undefined status value, GS1 parse error, malformed JSON, `customerId` of a new product that does not exist |
+| `400` | The request itself is invalid, or a resource named in the body does not exist | bad GTIN or GLN, quantity of 0, empty box, undefined status value, GS1 parse error, malformed JSON, a required field that is missing or `null`, `customerId` of a new product that does not exist |
 | `401` | Missing or wrong API key | see Authentication |
 | `404` | The resource addressed by the route does not exist (or is deleted) | every `{id}` endpoint, including print, verify, aggregate, boxes, pallets, PLC and serialization status |
 | `409` | The request is valid but conflicts with the current state | duplicate GLN or GTIN, deleting a customer that has products or a product that has work orders, changing the GTIN of a product that has work orders, starting production on a completed or cancelled work order, serials or boxes that are not eligible or already packed, a serial range that is taken, a concurrency conflict that ran out of retries |

@@ -346,9 +346,11 @@ public class WireFormatTests
         void AssertFormat(string schema, string property, string format, bool nullable = false)
         {
             var p = schemas.GetProperty(schema).GetProperty("properties").GetProperty(property);
-            Assert.Equal("string", p.GetProperty("type").GetString());
+            // OpenAPI 3.1: a nullable property is the type list ["null", "string"], not "nullable": true
+            var type = p.GetProperty("type");
+            var types = type.ValueKind == JsonValueKind.Array ? type.EnumerateArray().Select(t => t.GetString()).Order().ToArray() : [type.GetString()];
+            Assert.Equal(nullable ? ["null", "string"] : ["string"], types);
             Assert.Equal(format, p.GetProperty("format").GetString());
-            Assert.Equal(nullable, p.TryGetProperty("nullable", out var n) && n.GetBoolean());
         }
 
         AssertFormat("CreateWorkOrderDto", "expiryDate", "date");

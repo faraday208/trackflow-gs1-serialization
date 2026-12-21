@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Trackflow.Shared.Enums;
 
@@ -21,13 +22,16 @@ public sealed record WorkOrderDto
 
 public sealed record CreateWorkOrderDto
 {
-    public Guid ProductId { get; init; }
-    public int Quantity { get; init; }
-    public string LotNumber { get; init; } = string.Empty;
+    public required Guid ProductId { get; init; }
+    public required int Quantity { get; init; }
+    public required string LotNumber { get; init; }
     /// <summary>Calendar date (yyyy-MM-dd, GS1 AI 17), not an instant: it has no time or time zone.</summary>
-    public DateOnly ExpiryDate { get; init; }
+    public required DateOnly ExpiryDate { get; init; }
+    [DefaultValue(1)]
     public int SerialStart { get; init; } = 1;
+    [DefaultValue(10)]
     public int BoxCapacity { get; init; } = 10;
+    [DefaultValue(10)]
     public int PalletCapacity { get; init; } = 10;
 }
 

@@ -11,14 +11,14 @@ public sealed record CustomerDto
 
 public sealed record CreateCustomerDto
 {
-    public string CompanyName { get; init; } = string.Empty;
-    public string GLN { get; init; } = string.Empty;
+    public required string CompanyName { get; init; }
+    public required string GLN { get; init; }
     public string? Description { get; init; }
 }
 
 public sealed record UpdateCustomerDto
 {
-    public string CompanyName { get; init; } = string.Empty;
-    public string GLN { get; init; } = string.Empty;
+    public required string CompanyName { get; init; }
+    public required string GLN { get; init; }
     public string? Description { get; init; }
 }

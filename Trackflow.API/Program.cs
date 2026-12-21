@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
 using Trackflow.API.Authentication;
 using Trackflow.API.Demo;
 using Trackflow.API.Hosting;
@@ -96,6 +97,7 @@ builder.Services.AddControllers(options => options.Filters.Add<ApplicationExcept
     var defaultFactory = options.InvalidModelStateResponseFactory;
     options.InvalidModelStateResponseFactory = context =>
     {
+        RequestBodyErrors.Normalize(context);
         var result = defaultFactory(context);
         if (result is ObjectResult { Value: ProblemDetails problem })
             problem.Detail ??= "The request is invalid. See 'errors' for the details.";
@@ -125,29 +127,33 @@ builder.Services.AddHealthChecks()
         tags: ["db", "sql", "ready"])
     .AddCheck("api", () => HealthCheckResult.Healthy("API is running"), tags: ["api", "ready"]);
 
-// Swagger
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
+// The OpenAPI generator reads the JSON settings of the minimal-API pipeline, not those of MVC: it needs the same
+// string enums (MVC's are configured above), and integers are documented as integers (the framework default also allows numbers in quotes)
+builder.Services.ConfigureHttpJsonOptions(options =>
 {
-    options.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
-    {
-        Title = "Trackflow API",
-        Version = "v1",
-        Description = demoOptions.Enabled ? DemoText.SwaggerDescription : "GS1 serialization and aggregation simulation API"
-    });
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false));
+    options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+});
 
-    var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
-    options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFile));
-
-    options.AddSecurityDefinition(ApiKeyDefaults.Scheme, new Microsoft.OpenApi.OpenApiSecurityScheme
+// OpenAPI document (ASP.NET Core's built-in generator); Swagger UI only renders it
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
     {
-        Type = Microsoft.OpenApi.SecuritySchemeType.ApiKey,
-        In = Microsoft.OpenApi.ParameterLocation.Header,
-        Name = ApiKeyDefaults.HeaderName,
-        Description = "Shared API key, required by every endpoint that writes."
+        document.Info = new OpenApiInfo
+        {
+            Title = "Trackflow API",
+            Version = "v1",
+            Description = demoOptions.Enabled ? DemoText.SwaggerDescription : "GS1 serialization and aggregation simulation API"
+        };
+        // No "servers": the document is read from the address it is served at, so behind a reverse proxy it never points at an internal address
+        document.Servers = null;
+        return Task.CompletedTask;
     });
-    options.OperationFilter<ApiKeySwaggerFilter>();
-    options.OperationFilter<ProblemDetailsSwaggerFilter>();
+    options.AddDocumentTransformer<ApiKeySecuritySchemeTransformer>();
+    options.AddOperationTransformer<ApiKeyOperationTransformer>();
+    options.AddOperationTransformer<ProblemDetailsOpenApiTransformer>();
+    options.AddSchemaTransformer<EnumOpenApiTransformer>();
 });
 
 var app = builder.Build();
@@ -199,8 +205,7 @@ if (demoOptions.Enabled)
     app.UseMiddleware<DemoResetMiddleware>();
 app.UseTrackflowRateLimiting(rateLimitOptions);
 
-// Swagger
-app.UseSwagger();
+// Swagger UI (static files of Swashbuckle.AspNetCore.SwaggerUI) renders the built-in OpenAPI document
 app.UseSwaggerUI(options =>
 {
     options.SwaggerEndpoint("/swagger/v1/swagger.json", "Trackflow API v1");
@@ -218,6 +223,7 @@ app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
 
 // The landing page is the Swagger UI
 app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
