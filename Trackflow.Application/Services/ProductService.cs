@@ -115,34 +115,45 @@ public class ProductService
         if (!await _context.Products.AnyAsync(e => e.Id == id))
             return null;
 
-        // Moving a product under a customer counts as adding a child: lock the target customer
-        return await _context.WithParentLockAsync<Customer, ProductDto?>(dto.CustomerId, async () =>
-        {
-            var product = await _context.Products.FirstOrDefaultAsync(e => e.Id == id);
-            if (product == null)
-                return null;
-
-            var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId);
-
-            var gtin = dto.GTIN.PadLeft(14, '0');
-            await EnsureGtinNotUsedAsync(gtin, excludeProductId: id);
-
-            product.CustomerId = dto.CustomerId;
-            product.GTIN = gtin;
-            product.Name = dto.Name;
-
-            await _context.SaveChangesAsync();
-
-            return new ProductDto
+        // Moving a product under a customer counts as adding a child: lock the target customer.
+        // Lock order: customer first, then product. No other operation holds two parent locks, so the locks themselves
+        // cannot form a cycle. Work order creation reads the customer row while holding the product lock, so under
+        // locking read committed the two can still deadlock; the bounded retry of WithParentLockAsync covers that.
+        return await _context.WithParentLockAsync<Customer, ProductDto?>(dto.CustomerId, () =>
+            // Work order creation locks the same product row, so none can appear between the GTIN check and the write
+            _context.WithParentLockAsync<Product, ProductDto?>(id, async () =>
             {
-                Id = product.Id,
-                CustomerId = product.CustomerId,
-                CustomerName = customer.CompanyName,
-                GTIN = product.GTIN,
-                Name = product.Name,
-                CreatedAt = product.CreatedAt
-            };
-        }, onParentMissing: () => throw new ArgumentException("Customer not found"));
+                var product = await _context.Products.FirstAsync(e => e.Id == id);
+                var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId);
+
+                var gtin = dto.GTIN.PadLeft(14, '0');
+                if (gtin != product.GTIN)
+                {
+                    await EnsureGtinNotUsedAsync(gtin, excludeProductId: id);
+
+                    // Serials (and their stored barcodes) were issued under the old GTIN and stay reserved for it,
+                    // also those of deleted work orders, so the GTIN is fixed once any work order has existed
+                    if (await _context.WorkOrders.IgnoreQueryFilters().AnyAsync(w => w.ProductId == id))
+                        throw new ArgumentException("The GTIN of a product that has had work orders cannot be changed");
+                }
+
+                product.CustomerId = dto.CustomerId;
+                product.GTIN = gtin;
+                product.Name = dto.Name;
+
+                await _context.SaveChangesAsync();
+
+                return new ProductDto
+                {
+                    Id = product.Id,
+                    CustomerId = product.CustomerId,
+                    CustomerName = customer.CompanyName,
+                    GTIN = product.GTIN,
+                    Name = product.Name,
+                    CreatedAt = product.CreatedAt
+                };
+            }, onParentMissing: () => null),
+            onParentMissing: () => throw new ArgumentException("Customer not found"));
     }
 
     public async Task<bool> DeleteAsync(Guid id)

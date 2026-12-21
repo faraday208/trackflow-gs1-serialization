@@ -5,13 +5,15 @@
 # deleted parent. The services protect that with a lock on the parent row. This script proves it under real
 # concurrency: for N iterations it creates demo data, fires a delete of the parent and a create of a child at the
 # same moment, and finally asks SQL Server for orphans (a live child whose parent is soft-deleted).
+# One more scenario covers the GTIN rule: a product's GTIN cannot change once it has had a work order.
 #
 # Scenarios (all run per iteration count):
 #   customer   DELETE /api/customers/{id}   against   POST /api/products          (customer deleted, product created)
 #   product    DELETE /api/products/{id}    against   POST /api/workorders        (product deleted, work order created)
 #   workorder  DELETE /api/workorders/{id}  against   POST /api/workorders/{id}/aggregate
+#   gtinchange PUT /api/products/{id} (new GTIN)  against   POST /api/workorders  (stored barcodes must match the product GTIN)
 #
-# Exits 0 only when there are no orphans and no 5xx (or failed/timed-out) responses. Prints a status code summary.
+# Exits 0 only when there are no integrity violations and no 5xx (or failed/timed-out) responses. Prints a status code summary.
 # Safe to re-run: it only creates demo rows named "race-check-<run id>-..." and never deletes anything it did not
 # create. The rows stay in the database volume (soft deleted or not); orphans are counted for this run only.
 #
@@ -20,20 +22,20 @@
 # from .env here).
 #
 # Usage: scripts/race-check.sh [-n iterations] [-p parallelism] [-u api-url] [-s "customer product workorder"]
-#   defaults: -n 200 -p 8 -u http://localhost:5101 -s all three scenarios
+#   defaults: -n 200 -p 8 -u http://localhost:5101 -s all four scenarios
 set -uo pipefail
 
 N=200
 PAR=8
 API="http://localhost:5101"
-SCENARIOS="customer product workorder"
+SCENARIOS="customer product workorder gtinchange"
 while getopts "n:p:u:s:" opt; do
   case $opt in
     n) N=$OPTARG ;;
     p) PAR=$OPTARG ;;
     u) API=$OPTARG ;;
     s) SCENARIOS=$OPTARG ;;
-    *) sed -n '2,24p' "$0"; exit 2 ;;
+    *) sed -n '2,26p' "$0"; exit 2 ;;
   esac
 done
 
@@ -122,7 +124,16 @@ race_workorder() {
   call workorder aggregate POST "/api/workorders/$wid/aggregate" >/dev/null &
   wait
 }
-export -f check_digit call new_customer new_gtin new_product new_work_order_body race_customer race_product race_workorder
+race_gtinchange() {
+  local i=$1 cid pid
+  cid=$(new_customer gtinchange "$i")
+  pid=$(new_product gtinchange 4 "$i" "$cid")
+  call gtinchange change-gtin PUT "/api/products/$pid" \
+    "{\"customerId\":\"$cid\",\"gtin\":\"$(new_gtin 5 "$i")\",\"name\":\"race-check\"}" >/dev/null &
+  call gtinchange create-workorder POST /api/workorders "$(new_work_order_body "$pid" 1)" >/dev/null &
+  wait
+}
+export -f check_digit call new_customer new_gtin new_product new_work_order_body race_customer race_product race_workorder race_gtinchange
 
 echo "race-check run $RUN: $N iterations x [$SCENARIOS], parallelism $PAR, API $API"
 if ! curl -fsS -o /dev/null --max-time 10 "$API/health/ready"; then
@@ -153,23 +164,26 @@ SELECT 'packing unit under deleted work order', COUNT(*) FROM PackingUnits u JOI
   WHERE u.IsDeleted = 0 AND w.IsDeleted = 1 AND c.CompanyName LIKE 'race-check-$RUN-%'
 UNION ALL
 SELECT 'serial number under deleted work order', COUNT(*) FROM SerialNumbers s JOIN WorkOrders w ON w.Id = s.WorkOrderId JOIN Products p ON p.Id = w.ProductId JOIN Customers c ON c.Id = p.CustomerId
-  WHERE s.IsDeleted = 0 AND w.IsDeleted = 1 AND c.CompanyName LIKE 'race-check-$RUN-%'"
+  WHERE s.IsDeleted = 0 AND w.IsDeleted = 1 AND c.CompanyName LIKE 'race-check-$RUN-%'
+UNION ALL
+SELECT 'serial barcode GTIN differs from product', COUNT(*) FROM SerialNumbers s JOIN WorkOrders w ON w.Id = s.WorkOrderId JOIN Products p ON p.Id = w.ProductId JOIN Customers c ON c.Id = p.CustomerId
+  WHERE SUBSTRING(s.GS1Barcode, 5, 14) <> p.GTIN AND c.CompanyName LIKE 'race-check-$RUN-%'"
 orphan_rows=$(docker compose exec -T -e Q="$QUERY" sqlserver bash -c \
   '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -d TrackflowDb -h -1 -W -s "|" -Q "$Q"') \
   || { echo "orphan query failed" >&2; exit 2; }
 
 echo
-echo "== Orphans (live child whose parent is soft-deleted) =="
-orphans=0
+echo "== Integrity violations (orphans: live child whose parent is soft-deleted; barcode GTIN mismatches) =="
+violations=0
 while IFS='|' read -r label count; do
   [ -z "${count:-}" ] && continue
   printf '%-42s %s\n' "$label" "$count"
-  orphans=$((orphans + count))
+  violations=$((violations + count))
 done <<<"$orphan_rows"
 
 echo
-echo "elapsed ${elapsed}s, orphans $orphans, 5xx/failed responses $errors, setup failures $setup_failures"
-if [ "$orphans" -gt 0 ] || [ "$errors" -gt 0 ] || [ "$setup_failures" -gt 0 ]; then
+echo "elapsed ${elapsed}s, integrity violations $violations, 5xx/failed responses $errors, setup failures $setup_failures"
+if [ "$violations" -gt 0 ] || [ "$errors" -gt 0 ] || [ "$setup_failures" -gt 0 ]; then
   echo "FAIL" >&2
   exit 1
 fi

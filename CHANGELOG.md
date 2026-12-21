@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A customer that still has products, or a product that still has work orders, cannot be deleted; the API answers HTTP 400 (it used to fail on the foreign key and return HTTP 500).
 - Unique indexes on customer GLN and product GTIN apply to non-deleted rows only, so a deleted GLN or GTIN can be registered again.
 - Serial numbers are reserved per GTIN forever: creating a work order now also rejects ranges that belonged to soft-deleted work orders, including ones of a deleted product row that carried the same GTIN (a serial may already be printed on a physical item). The 400 message says the range is already used or reserved and names no record ids. Reset and re-aggregation are unaffected. No migration: the check uses the existing `Products(GTIN)`, work order foreign key and `SerialNumbers(WorkOrderId, Serial)` indexes.
+- The GTIN of a product cannot be changed once any work order has existed for it, deleted ones included (HTTP 400, "The GTIN of a product that has had work orders cannot be changed"). Serials and their stored barcodes are issued under the GTIN at that time and stay reserved for it; changing it would have unprotected the old (GTIN, serial) pairs and left barcodes that disagree with the product. Sending the same GTIN (also unpadded) and editing name or customer keep working. The check and the write run under the product row lock that work order creation takes (after the target customer lock, the only place two parent locks are held: customer, then product), so a GTIN change and a concurrent work order create can no longer interleave. Reproduced on SQL Server before the fix: 193 of 200 simultaneous GTIN change / work order create pairs left serials whose barcode GTIN differs from the product.
 - SSCCs are never reissued: the next serial reference is taken from the highest SSCC including deleted packing units, and the SSCC index stays unfiltered.
 - Lookups by id no longer use `FindAsync`, which ignored the delete filter.
 
@@ -20,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - Migration `AddSoftDelete` (adds the columns with default `0`, recreates the GLN and GTIN indexes; safe on an existing database).
 - Tests for every delete path (`SoftDeleteTests`), for the parent lock (`ParentLockTests`) and for the answers of requests that lose a race (`ReferentialIntegrityTests`).
-- `scripts/race-check.sh`: stress script that runs the delete/create races against the Docker stack and fails on any orphan or 5xx response.
+- `scripts/race-check.sh`: stress script that runs the delete/create races against the Docker stack and fails on any orphan or 5xx response (and, in the `gtinchange` scenario, on any serial barcode whose GTIN differs from its product's).
 - Not added: an endpoint to list or restore deleted rows.
 
 ## [1.2.0] - 2026-12-21
