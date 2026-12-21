@@ -24,111 +24,112 @@ public class AggregationService
     /// </summary>
     public async Task<AggregationResultDto> AggregateWorkOrderAsync(Guid workOrderId)
     {
-        var workOrder = await _context.WorkOrders
-            .Include(w => w.Product)
-                .ThenInclude(p => p.Customer)
-            .Include(w => w.SerialNumbers)
-            .Include(w => w.PackingUnits)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
-
-        if (workOrder == null)
-            throw new ArgumentException("Work order not found");
-
-        // Validate everything before touching existing data, so a rejected call destroys nothing
-        var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-
-        // Take only serials in "Verified" status (workflow: Generated -> Printed -> Verified -> Aggregated)
-        var availableSerials = workOrder.SerialNumbers
-            .Where(s => s.Status == SerialNumberStatus.Verified)
-            .OrderBy(s => s.Serial)
-            .ToList();
-
-        if (availableSerials.Count == 0)
-            throw new ArgumentException("No verified serial numbers found for aggregation. Print and verify the serials first.");
-
-        // Clear the existing aggregation (reset aggregated serials)
-        foreach (var serial in workOrder.SerialNumbers.Where(s => s.Status == SerialNumberStatus.Aggregated))
+        // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
+        return await _context.WithParentLockAsync<WorkOrder, AggregationResultDto>(workOrderId, async () =>
         {
-            serial.PackingUnitId = null;
-            serial.Status = SerialNumberStatus.Generated; // Revert from Aggregated to Generated (the workflow starts over)
-        }
-        foreach (var unit in workOrder.PackingUnits)
-            unit.MarkDeleted();
-        await _context.SaveChangesAsync();
+            var workOrder = await _context.WorkOrders
+                .Include(w => w.Product)
+                    .ThenInclude(p => p.Customer)
+                .Include(w => w.SerialNumbers)
+                .Include(w => w.PackingUnits)
+                .FirstAsync(w => w.Id == workOrderId);
 
-        var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+            // Validate everything before touching existing data, so a rejected call destroys nothing
+            var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
 
-        var boxes = new List<PackingUnit>();
-        var pallets = new List<PackingUnit>();
-
-        // Create the boxes
-        var boxCount = (int)Math.Ceiling((double)availableSerials.Count / workOrder.BoxCapacity);
-        for (int i = 0; i < boxCount; i++)
-        {
-            var box = new PackingUnit
-            {
-                Id = Guid.NewGuid(),
-                WorkOrderId = workOrderId,
-                Type = PackingUnitType.Box,
-                SSCC = ssccGenerator.GenerateSSCC()
-            };
-            boxes.Add(box);
-
-            // Assign the serial numbers belonging to this box
-            var serialsForBox = availableSerials
-                .Skip(i * workOrder.BoxCapacity)
-                .Take(workOrder.BoxCapacity)
+            // Take only serials in "Verified" status (workflow: Generated -> Printed -> Verified -> Aggregated)
+            var availableSerials = workOrder.SerialNumbers
+                .Where(s => s.Status == SerialNumberStatus.Verified)
+                .OrderBy(s => s.Serial)
                 .ToList();
 
-            foreach (var serial in serialsForBox)
-            {
-                serial.PackingUnitId = box.Id;
-                serial.Status = SerialNumberStatus.Aggregated;
-            }
-        }
+            if (availableSerials.Count == 0)
+                throw new ArgumentException("No verified serial numbers found for aggregation. Print and verify the serials first.");
 
-        // Create the pallets
-        var palletCount = (int)Math.Ceiling((double)boxes.Count / workOrder.PalletCapacity);
-        for (int i = 0; i < palletCount; i++)
-        {
-            var pallet = new PackingUnit
+            // Clear the existing aggregation (reset aggregated serials)
+            foreach (var serial in workOrder.SerialNumbers.Where(s => s.Status == SerialNumberStatus.Aggregated))
             {
-                Id = Guid.NewGuid(),
+                serial.PackingUnitId = null;
+                serial.Status = SerialNumberStatus.Generated; // Revert from Aggregated to Generated (the workflow starts over)
+            }
+            foreach (var unit in workOrder.PackingUnits)
+                unit.MarkDeleted();
+            await _context.SaveChangesAsync();
+
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+
+            var boxes = new List<PackingUnit>();
+            var pallets = new List<PackingUnit>();
+
+            // Create the boxes
+            var boxCount = (int)Math.Ceiling((double)availableSerials.Count / workOrder.BoxCapacity);
+            for (int i = 0; i < boxCount; i++)
+            {
+                var box = new PackingUnit
+                {
+                    Id = Guid.NewGuid(),
+                    WorkOrderId = workOrderId,
+                    Type = PackingUnitType.Box,
+                    SSCC = ssccGenerator.GenerateSSCC()
+                };
+                boxes.Add(box);
+
+                // Assign the serial numbers belonging to this box
+                var serialsForBox = availableSerials
+                    .Skip(i * workOrder.BoxCapacity)
+                    .Take(workOrder.BoxCapacity)
+                    .ToList();
+
+                foreach (var serial in serialsForBox)
+                {
+                    serial.PackingUnitId = box.Id;
+                    serial.Status = SerialNumberStatus.Aggregated;
+                }
+            }
+
+            // Create the pallets
+            var palletCount = (int)Math.Ceiling((double)boxes.Count / workOrder.PalletCapacity);
+            for (int i = 0; i < palletCount; i++)
+            {
+                var pallet = new PackingUnit
+                {
+                    Id = Guid.NewGuid(),
+                    WorkOrderId = workOrderId,
+                    Type = PackingUnitType.Pallet,
+                    SSCC = ssccGenerator.GenerateSSCC()
+                };
+                pallets.Add(pallet);
+
+                // Assign the boxes belonging to this pallet
+                var boxesForPallet = boxes
+                    .Skip(i * workOrder.PalletCapacity)
+                    .Take(workOrder.PalletCapacity)
+                    .ToList();
+
+                foreach (var box in boxesForPallet)
+                {
+                    box.ParentId = pallet.Id;
+                }
+            }
+
+            _context.PackingUnits.AddRange(pallets);
+            _context.PackingUnits.AddRange(boxes);
+
+            // Update the work order status
+            workOrder.Status = WorkOrderStatus.Completed;
+
+            await _context.SaveChangesAsync();
+
+            return new AggregationResultDto
+            {
                 WorkOrderId = workOrderId,
-                Type = PackingUnitType.Pallet,
-                SSCC = ssccGenerator.GenerateSSCC()
+                TotalSerials = availableSerials.Count,
+                TotalBoxes = boxes.Count,
+                TotalPallets = pallets.Count,
+                BoxCapacity = workOrder.BoxCapacity,
+                PalletCapacity = workOrder.PalletCapacity
             };
-            pallets.Add(pallet);
-
-            // Assign the boxes belonging to this pallet
-            var boxesForPallet = boxes
-                .Skip(i * workOrder.PalletCapacity)
-                .Take(workOrder.PalletCapacity)
-                .ToList();
-
-            foreach (var box in boxesForPallet)
-            {
-                box.ParentId = pallet.Id;
-            }
-        }
-
-        _context.PackingUnits.AddRange(pallets);
-        _context.PackingUnits.AddRange(boxes);
-
-        // Update the work order status
-        workOrder.Status = WorkOrderStatus.Completed;
-
-        await _context.SaveChangesAsync();
-
-        return new AggregationResultDto
-        {
-            WorkOrderId = workOrderId,
-            TotalSerials = availableSerials.Count,
-            TotalBoxes = boxes.Count,
-            TotalPallets = pallets.Count,
-            BoxCapacity = workOrder.BoxCapacity,
-            PalletCapacity = workOrder.PalletCapacity
-        };
+        }, onParentMissing: () => throw new ArgumentException("Work order not found"));
     }
 
     /// <summary>
@@ -136,52 +137,53 @@ public class AggregationService
     /// </summary>
     public async Task<PackingUnitDto> CreateBoxAsync(Guid workOrderId, List<Guid> serialNumberIds)
     {
-        var workOrder = await _context.WorkOrders
-            .Include(w => w.Product)
-                .ThenInclude(p => p.Customer)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
-
-        if (workOrder == null)
-            throw new ArgumentException("Work order not found");
-
-        // Take only serials that are Verified and not yet aggregated
-        var serials = await _context.SerialNumbers
-            .Where(s => serialNumberIds.Contains(s.Id) &&
-                       s.WorkOrderId == workOrderId &&
-                       s.PackingUnitId == null &&
-                       s.Status == SerialNumberStatus.Verified)
-            .ToListAsync();
-
-        if (serials.Count != serialNumberIds.Count)
-            throw new ArgumentException("Some serial numbers are not eligible. Only verified (Verified) and not yet aggregated serials can be selected.");
-
-        var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-        var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
-
-        var box = new PackingUnit
+        // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
+        return await _context.WithParentLockAsync<WorkOrder, PackingUnitDto>(workOrderId, async () =>
         {
-            Id = Guid.NewGuid(),
-            WorkOrderId = workOrderId,
-            Type = PackingUnitType.Box,
-            SSCC = ssccGenerator.GenerateSSCC()
-        };
+            var workOrder = await _context.WorkOrders
+                .Include(w => w.Product)
+                    .ThenInclude(p => p.Customer)
+                .FirstAsync(w => w.Id == workOrderId);
 
-        foreach (var serial in serials)
-        {
-            serial.PackingUnitId = box.Id;
-            serial.Status = SerialNumberStatus.Aggregated;
-        }
+            // Take only serials that are Verified and not yet aggregated
+            var serials = await _context.SerialNumbers
+                .Where(s => serialNumberIds.Contains(s.Id) &&
+                           s.WorkOrderId == workOrderId &&
+                           s.PackingUnitId == null &&
+                           s.Status == SerialNumberStatus.Verified)
+                .ToListAsync();
 
-        _context.PackingUnits.Add(box);
-        await _context.SaveChangesAsync();
+            if (serials.Count != serialNumberIds.Count)
+                throw new ArgumentException("Some serial numbers are not eligible. Only verified (Verified) and not yet aggregated serials can be selected.");
 
-        return new PackingUnitDto
-        {
-            Id = box.Id,
-            Type = box.Type,
-            SSCC = box.SSCC,
-            ItemCount = serials.Count
-        };
+            var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+
+            var box = new PackingUnit
+            {
+                Id = Guid.NewGuid(),
+                WorkOrderId = workOrderId,
+                Type = PackingUnitType.Box,
+                SSCC = ssccGenerator.GenerateSSCC()
+            };
+
+            foreach (var serial in serials)
+            {
+                serial.PackingUnitId = box.Id;
+                serial.Status = SerialNumberStatus.Aggregated;
+            }
+
+            _context.PackingUnits.Add(box);
+            await _context.SaveChangesAsync();
+
+            return new PackingUnitDto
+            {
+                Id = box.Id,
+                Type = box.Type,
+                SSCC = box.SSCC,
+                ItemCount = serials.Count
+            };
+        }, onParentMissing: () => throw new ArgumentException("Work order not found"));
     }
 
     /// <summary>
@@ -189,47 +191,48 @@ public class AggregationService
     /// </summary>
     public async Task<PackingUnitDto> CreatePalletAsync(Guid workOrderId, List<Guid> boxIds)
     {
-        var workOrder = await _context.WorkOrders
-            .Include(w => w.Product)
-                .ThenInclude(p => p.Customer)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
-
-        if (workOrder == null)
-            throw new ArgumentException("Work order not found");
-
-        var boxes = await _context.PackingUnits
-            .Where(p => boxIds.Contains(p.Id) && p.WorkOrderId == workOrderId && p.Type == PackingUnitType.Box && p.ParentId == null)
-            .ToListAsync();
-
-        if (boxes.Count != boxIds.Count)
-            throw new ArgumentException("Some boxes are not available");
-
-        var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-        var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
-
-        var pallet = new PackingUnit
+        // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
+        return await _context.WithParentLockAsync<WorkOrder, PackingUnitDto>(workOrderId, async () =>
         {
-            Id = Guid.NewGuid(),
-            WorkOrderId = workOrderId,
-            Type = PackingUnitType.Pallet,
-            SSCC = ssccGenerator.GenerateSSCC()
-        };
+            var workOrder = await _context.WorkOrders
+                .Include(w => w.Product)
+                    .ThenInclude(p => p.Customer)
+                .FirstAsync(w => w.Id == workOrderId);
 
-        foreach (var box in boxes)
-        {
-            box.ParentId = pallet.Id;
-        }
+            var boxes = await _context.PackingUnits
+                .Where(p => boxIds.Contains(p.Id) && p.WorkOrderId == workOrderId && p.Type == PackingUnitType.Box && p.ParentId == null)
+                .ToListAsync();
 
-        _context.PackingUnits.Add(pallet);
-        await _context.SaveChangesAsync();
+            if (boxes.Count != boxIds.Count)
+                throw new ArgumentException("Some boxes are not available");
 
-        return new PackingUnitDto
-        {
-            Id = pallet.Id,
-            Type = pallet.Type,
-            SSCC = pallet.SSCC,
-            ItemCount = boxes.Count
-        };
+            var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+
+            var pallet = new PackingUnit
+            {
+                Id = Guid.NewGuid(),
+                WorkOrderId = workOrderId,
+                Type = PackingUnitType.Pallet,
+                SSCC = ssccGenerator.GenerateSSCC()
+            };
+
+            foreach (var box in boxes)
+            {
+                box.ParentId = pallet.Id;
+            }
+
+            _context.PackingUnits.Add(pallet);
+            await _context.SaveChangesAsync();
+
+            return new PackingUnitDto
+            {
+                Id = pallet.Id,
+                Type = pallet.Type,
+                SSCC = pallet.SSCC,
+                ItemCount = boxes.Count
+            };
+        }, onParentMissing: () => throw new ArgumentException("Work order not found"));
     }
 
     /// <summary>

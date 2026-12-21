@@ -71,6 +71,10 @@ public sealed class TestDb : IDisposable
         await Context.SaveChangesAsync();
     }
 
+    /// <summary>A second context on the same database, standing in for a concurrent request with its own change tracker.</summary>
+    public AppDbContext NewContext() =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
+
     public void Dispose()
     {
         Context.Dispose();

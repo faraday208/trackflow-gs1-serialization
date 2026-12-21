@@ -170,83 +170,84 @@ public class WorkOrderService
         if (dto.LotNumber.Length > MaxLotNumberLength)
             throw new ArgumentException($"Lot number must be at most {MaxLotNumberLength} characters (GS1 AI (10) limit)");
 
-        var product = await _context.Products
-            .Include(p => p.Customer)
-            .FirstOrDefaultAsync(p => p.Id == dto.ProductId);
-
-        if (product == null)
-            throw new ArgumentException("Product not found");
-
-        // A serial number must be unique per GTIN: reject ranges already generated for the same product
-        var rangeStart = dto.SerialStart.ToString().PadLeft(10, '0');
-        var rangeEnd = ((long)dto.SerialStart + dto.Quantity - 1).ToString().PadLeft(10, '0');
-        var taken = await _context.SerialNumbers
-            .Where(s => s.WorkOrder.ProductId == dto.ProductId
-                        && s.Serial.CompareTo(rangeStart) >= 0
-                        && s.Serial.CompareTo(rangeEnd) <= 0)
-            .Select(s => s.Serial)
-            .ToListAsync();
-        if (taken.Count > 0)
+        // The product row stays locked until the work order is saved, so a concurrent product delete cannot slip in
+        return await _context.WithParentLockAsync<Product, WorkOrderDto>(dto.ProductId, async () =>
         {
-            throw new ArgumentException(
-                $"Serial range {rangeStart}-{rangeEnd} overlaps serial numbers already generated for this product " +
-                $"(taken: {taken.Min()}-{taken.Max()}). Choose a different serial start.");
-        }
+            var product = await _context.Products
+                .Include(p => p.Customer)
+                .FirstAsync(p => p.Id == dto.ProductId);
 
-        var workOrder = new WorkOrder
-        {
-            Id = Guid.NewGuid(),
-            ProductId = dto.ProductId,
-            Quantity = dto.Quantity,
-            LotNumber = dto.LotNumber,
-            ExpiryDate = dto.ExpiryDate,
-            SerialStart = dto.SerialStart,
-            BoxCapacity = dto.BoxCapacity,
-            PalletCapacity = dto.PalletCapacity,
-            Status = WorkOrderStatus.Created
-        };
+            // A serial number must be unique per GTIN: reject ranges already generated for the same product
+            var rangeStart = dto.SerialStart.ToString().PadLeft(10, '0');
+            var rangeEnd = ((long)dto.SerialStart + dto.Quantity - 1).ToString().PadLeft(10, '0');
+            var taken = await _context.SerialNumbers
+                .Where(s => s.WorkOrder.ProductId == dto.ProductId
+                            && s.Serial.CompareTo(rangeStart) >= 0
+                            && s.Serial.CompareTo(rangeEnd) <= 0)
+                .Select(s => s.Serial)
+                .ToListAsync();
+            if (taken.Count > 0)
+            {
+                throw new ArgumentException(
+                    $"Serial range {rangeStart}-{rangeEnd} overlaps serial numbers already generated for this product " +
+                    $"(taken: {taken.Min()}-{taken.Max()}). Choose a different serial start.");
+            }
 
-        _context.WorkOrders.Add(workOrder);
-
-        // Generate the serial numbers
-        var serialNumbers = new List<SerialNumber>();
-        for (int i = 0; i < dto.Quantity; i++)
-        {
-            var serialNumber = (dto.SerialStart + i).ToString().PadLeft(10, '0');
-            var gs1Barcode = _gs1Service.GenerateGS1Barcode(
-                product.GTIN,
-                serialNumber,
-                dto.ExpiryDate,
-                dto.LotNumber
-            );
-
-            serialNumbers.Add(new SerialNumber
+            var workOrder = new WorkOrder
             {
                 Id = Guid.NewGuid(),
-                WorkOrderId = workOrder.Id,
-                Serial = serialNumber,
-                GS1Barcode = gs1Barcode,
-                Status = SerialNumberStatus.Generated
-            });
-        }
+                ProductId = dto.ProductId,
+                Quantity = dto.Quantity,
+                LotNumber = dto.LotNumber,
+                ExpiryDate = dto.ExpiryDate,
+                SerialStart = dto.SerialStart,
+                BoxCapacity = dto.BoxCapacity,
+                PalletCapacity = dto.PalletCapacity,
+                Status = WorkOrderStatus.Created
+            };
 
-        _context.SerialNumbers.AddRange(serialNumbers);
-        await _context.SaveChangesAsync();
+            _context.WorkOrders.Add(workOrder);
 
-        return new WorkOrderDto
-        {
-            Id = workOrder.Id,
-            ProductId = workOrder.ProductId,
-            ProductName = product.Name,
-            GTIN = product.GTIN,
-            Quantity = workOrder.Quantity,
-            LotNumber = workOrder.LotNumber,
-            ExpiryDate = workOrder.ExpiryDate,
-            Status = workOrder.Status,
-            BoxCapacity = workOrder.BoxCapacity,
-            PalletCapacity = workOrder.PalletCapacity,
-            CreatedAt = workOrder.CreatedAt
-        };
+            // Generate the serial numbers
+            var serialNumbers = new List<SerialNumber>();
+            for (int i = 0; i < dto.Quantity; i++)
+            {
+                var serialNumber = (dto.SerialStart + i).ToString().PadLeft(10, '0');
+                var gs1Barcode = _gs1Service.GenerateGS1Barcode(
+                    product.GTIN,
+                    serialNumber,
+                    dto.ExpiryDate,
+                    dto.LotNumber
+                );
+
+                serialNumbers.Add(new SerialNumber
+                {
+                    Id = Guid.NewGuid(),
+                    WorkOrderId = workOrder.Id,
+                    Serial = serialNumber,
+                    GS1Barcode = gs1Barcode,
+                    Status = SerialNumberStatus.Generated
+                });
+            }
+
+            _context.SerialNumbers.AddRange(serialNumbers);
+            await _context.SaveChangesAsync();
+
+            return new WorkOrderDto
+            {
+                Id = workOrder.Id,
+                ProductId = workOrder.ProductId,
+                ProductName = product.Name,
+                GTIN = product.GTIN,
+                Quantity = workOrder.Quantity,
+                LotNumber = workOrder.LotNumber,
+                ExpiryDate = workOrder.ExpiryDate,
+                Status = workOrder.Status,
+                BoxCapacity = workOrder.BoxCapacity,
+                PalletCapacity = workOrder.PalletCapacity,
+                CreatedAt = workOrder.CreatedAt
+            };
+        }, onParentMissing: () => throw new ArgumentException("Product not found"));
     }
 
     public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status)
@@ -262,48 +263,51 @@ public class WorkOrderService
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var workOrder = await _context.WorkOrders
-            .Include(w => w.SerialNumbers)
-            .Include(w => w.PackingUnits)
-            .FirstOrDefaultAsync(w => w.Id == id);
+        // Aggregation, box/pallet creation and reset lock the same work order row, so no packing unit can be added
+        // after the children were loaded here and be left alive under the deleted work order
+        return await _context.WithParentLockAsync<WorkOrder, bool>(id, async () =>
+        {
+            var workOrder = await _context.WorkOrders
+                .Include(w => w.SerialNumbers)
+                .Include(w => w.PackingUnits)
+                .FirstAsync(w => w.Id == id);
 
-        if (workOrder == null)
-            return false;
-
-        foreach (var serial in workOrder.SerialNumbers)
-            serial.MarkDeleted();
-        foreach (var unit in workOrder.PackingUnits)
-            unit.MarkDeleted();
-        workOrder.MarkDeleted();
-        await _context.SaveChangesAsync();
-        return true;
+            foreach (var serial in workOrder.SerialNumbers)
+                serial.MarkDeleted();
+            foreach (var unit in workOrder.PackingUnits)
+                unit.MarkDeleted();
+            workOrder.MarkDeleted();
+            await _context.SaveChangesAsync();
+            return true;
+        }, onParentMissing: () => false);
     }
 
     public async Task<bool> ResetWorkOrderAsync(Guid id)
     {
-        var workOrder = await _context.WorkOrders
-            .Include(w => w.SerialNumbers)
-            .Include(w => w.PackingUnits)
-            .FirstOrDefaultAsync(w => w.Id == id);
-
-        if (workOrder == null)
-            return false;
-
-        // Set all serials back to Generated and remove their packing unit links
-        foreach (var serial in workOrder.SerialNumbers)
+        // Same lock as aggregation and delete: the packing units of a work order change one operation at a time
+        return await _context.WithParentLockAsync<WorkOrder, bool>(id, async () =>
         {
-            serial.Status = SerialNumberStatus.Generated;
-            serial.PackingUnitId = null;
-        }
+            var workOrder = await _context.WorkOrders
+                .Include(w => w.SerialNumbers)
+                .Include(w => w.PackingUnits)
+                .FirstAsync(w => w.Id == id);
 
-        // Delete all packing units
-        foreach (var unit in workOrder.PackingUnits)
-            unit.MarkDeleted();
+            // Set all serials back to Generated and remove their packing unit links
+            foreach (var serial in workOrder.SerialNumbers)
+            {
+                serial.Status = SerialNumberStatus.Generated;
+                serial.PackingUnitId = null;
+            }
 
-        // Set the work order status to Created
-        workOrder.Status = WorkOrderStatus.Created;
+            // Delete all packing units
+            foreach (var unit in workOrder.PackingUnits)
+                unit.MarkDeleted();
 
-        await _context.SaveChangesAsync();
-        return true;
+            // Set the work order status to Created
+            workOrder.Status = WorkOrderStatus.Created;
+
+            await _context.SaveChangesAsync();
+            return true;
+        }, onParentMissing: () => false);
     }
 }

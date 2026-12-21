@@ -74,34 +74,36 @@ public class ProductService
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
             throw new ArgumentException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
-        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == dto.CustomerId);
-        if (customer == null)
-            throw new ArgumentException("Customer not found");
-
-        // Store the 14-digit form so a GTIN-13 and its zero-padded GTIN-14 cannot both exist
-        var gtin = dto.GTIN.PadLeft(14, '0');
-        await EnsureGtinNotUsedAsync(gtin, excludeProductId: null);
-
-        var product = new Product
+        // The customer row stays locked until the product is saved, so a concurrent customer delete cannot slip in
+        return await _context.WithParentLockAsync<Customer, ProductDto>(dto.CustomerId, async () =>
         {
-            Id = Guid.NewGuid(),
-            CustomerId = dto.CustomerId,
-            GTIN = gtin,
-            Name = dto.Name
-        };
+            var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId);
 
-        _context.Products.Add(product);
-        await _context.SaveChangesAsync();
+            // Store the 14-digit form so a GTIN-13 and its zero-padded GTIN-14 cannot both exist
+            var gtin = dto.GTIN.PadLeft(14, '0');
+            await EnsureGtinNotUsedAsync(gtin, excludeProductId: null);
 
-        return new ProductDto
-        {
-            Id = product.Id,
-            CustomerId = product.CustomerId,
-            CustomerName = customer.CompanyName,
-            GTIN = product.GTIN,
-            Name = product.Name,
-            CreatedAt = product.CreatedAt
-        };
+            var product = new Product
+            {
+                Id = Guid.NewGuid(),
+                CustomerId = dto.CustomerId,
+                GTIN = gtin,
+                Name = dto.Name
+            };
+
+            _context.Products.Add(product);
+            await _context.SaveChangesAsync();
+
+            return new ProductDto
+            {
+                Id = product.Id,
+                CustomerId = product.CustomerId,
+                CustomerName = customer.CompanyName,
+                GTIN = product.GTIN,
+                Name = product.Name,
+                CreatedAt = product.CreatedAt
+            };
+        }, onParentMissing: () => throw new ArgumentException("Customer not found"));
     }
 
     public async Task<ProductDto?> UpdateAsync(Guid id, UpdateProductDto dto)
@@ -109,46 +111,54 @@ public class ProductService
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
             throw new ArgumentException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
-        var product = await _context.Products.FirstOrDefaultAsync(e => e.Id == id);
-        if (product == null)
+        // Unknown product is answered first (404), before the target customer is looked at
+        if (!await _context.Products.AnyAsync(e => e.Id == id))
             return null;
 
-        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == dto.CustomerId);
-        if (customer == null)
-            throw new ArgumentException("Customer not found");
-
-        var gtin = dto.GTIN.PadLeft(14, '0');
-        await EnsureGtinNotUsedAsync(gtin, excludeProductId: id);
-
-        product.CustomerId = dto.CustomerId;
-        product.GTIN = gtin;
-        product.Name = dto.Name;
-
-        await _context.SaveChangesAsync();
-
-        return new ProductDto
+        // Moving a product under a customer counts as adding a child: lock the target customer
+        return await _context.WithParentLockAsync<Customer, ProductDto?>(dto.CustomerId, async () =>
         {
-            Id = product.Id,
-            CustomerId = product.CustomerId,
-            CustomerName = customer.CompanyName,
-            GTIN = product.GTIN,
-            Name = product.Name,
-            CreatedAt = product.CreatedAt
-        };
+            var product = await _context.Products.FirstOrDefaultAsync(e => e.Id == id);
+            if (product == null)
+                return null;
+
+            var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId);
+
+            var gtin = dto.GTIN.PadLeft(14, '0');
+            await EnsureGtinNotUsedAsync(gtin, excludeProductId: id);
+
+            product.CustomerId = dto.CustomerId;
+            product.GTIN = gtin;
+            product.Name = dto.Name;
+
+            await _context.SaveChangesAsync();
+
+            return new ProductDto
+            {
+                Id = product.Id,
+                CustomerId = product.CustomerId,
+                CustomerName = customer.CompanyName,
+                GTIN = product.GTIN,
+                Name = product.Name,
+                CreatedAt = product.CreatedAt
+            };
+        }, onParentMissing: () => throw new ArgumentException("Customer not found"));
     }
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var product = await _context.Products.FirstOrDefaultAsync(e => e.Id == id);
-        if (product == null)
-            return false;
+        // Work order creation locks the same product row, so none can appear between the check and the delete
+        return await _context.WithParentLockAsync<Product, bool>(id, async () =>
+        {
+            var product = await _context.Products.FirstAsync(e => e.Id == id);
 
-        if (await _context.WorkOrders.AnyAsync(w => w.ProductId == id))
-            throw new ArgumentException("Product has work orders and cannot be deleted");
+            if (await _context.WorkOrders.AnyAsync(w => w.ProductId == id))
+                throw new ArgumentException("Product has work orders and cannot be deleted");
 
-        product.MarkDeleted();
-        await _context.SaveChangesAsync();
-        return true;
+            product.MarkDeleted();
+            await _context.SaveChangesAsync();
+            return true;
+        }, onParentMissing: () => false);
     }
 
     private async Task EnsureGtinNotUsedAsync(string gtin, Guid? excludeProductId)

@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Trackflow.Application\Trackflow.Application.csproj" />
     <ProjectReference Include="..\Trackflow.Infrastructure\Trackflow.Infrastructure.csproj" />
+    <ProjectReference Include="..\Trackflow.API\Trackflow.API.csproj" />
   </ItemGroup>
 
 </Project>

@@ -12,9 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - SSCCs are never reissued: the next serial reference is taken from the highest SSCC including deleted packing units, and the SSCC index stays unfiltered.
 - Lookups by id no longer use `FindAsync`, which ignored the delete filter.
 
+### Fixed
+- Referential integrity race under soft delete: with hard deletes the foreign keys stopped a child from being created under a parent that was being deleted, but a soft-deleted parent still exists, so a concurrent "delete customer" and "create product" (or "delete product" / "create work order", "delete work order" / "aggregate") could both succeed and leave a live child under a deleted parent. Reproduced on SQL Server before the fix (the customer/product pair left an orphan in all 200 iterations of a stress run). Both sides of every pair now take a lock on the parent row inside a transaction (`WithParentLockAsync`: an ordinary `UPDATE` of the parent, so it behaves the same on SQL Server and SQLite) before they check or change children: customer delete against product create and product move, product delete against work order create, work order delete against aggregation, box and pallet creation and reset. The side that loses answers with the normal validation error (HTTP 400 "Customer has products...", "Customer not found", ...) or HTTP 404; a deadlock victim is retried a bounded number of times and then answers HTTP 409. Creating work orders for the same product is serialized as well, which also closes the race on overlapping serial ranges.
+- Aggregation runs in one transaction, so a failure half-way no longer leaves the old packing units cleared.
+
 ### Added
 - Migration `AddSoftDelete` (adds the columns with default `0`, recreates the GLN and GTIN indexes; safe on an existing database).
-- Tests for every delete path (`SoftDeleteTests`).
+- Tests for every delete path (`SoftDeleteTests`), for the parent lock (`ParentLockTests`) and for the answers of requests that lose a race (`ReferentialIntegrityTests`).
+- `scripts/race-check.sh`: stress script that runs the delete/create races against the Docker stack and fails on any orphan or 5xx response.
 - Not added: an endpoint to list or restore deleted rows.
 
 ## [1.2.0] - 2026-12-21

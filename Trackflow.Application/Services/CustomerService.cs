@@ -74,16 +74,18 @@ public class CustomerService
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == id);
-        if (customer == null)
-            return false;
+        // Product creation and moves lock the same customer row, so no product can appear between the check and the delete
+        return await _context.WithParentLockAsync<Customer, bool>(id, async () =>
+        {
+            var customer = await _context.Customers.FirstAsync(e => e.Id == id);
 
-        if (await _context.Products.AnyAsync(p => p.CustomerId == id))
-            throw new ArgumentException("Customer has products and cannot be deleted");
+            if (await _context.Products.AnyAsync(p => p.CustomerId == id))
+                throw new ArgumentException("Customer has products and cannot be deleted");
 
-        customer.MarkDeleted();
-        await _context.SaveChangesAsync();
-        return true;
+            customer.MarkDeleted();
+            await _context.SaveChangesAsync();
+            return true;
+        }, onParentMissing: () => false);
     }
 
     public async Task<CustomerDto?> UpdateAsync(Guid id, UpdateCustomerDto dto)

@@ -36,6 +36,10 @@ builder.Services.AddScoped<PLCService>();
 // Controllers
 builder.Services.AddControllers();
 
+// A request that loses a concurrency race and exhausts its internal retries answers 409 instead of 500
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<Trackflow.API.ConcurrencyConflictExceptionHandler>();
+
 // Health Checks
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<AppDbContext>(
@@ -76,6 +80,7 @@ app.UseSwaggerUI(options =>
     options.RoutePrefix = "swagger";
 });
 
+app.UseExceptionHandler();
 app.UseHttpsRedirection();
 app.MapControllers();
 
