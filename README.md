@@ -17,6 +17,7 @@ This is a demo project. There is no real printer, camera or PLC behind it — th
 | **Serial number** | Each work order generates sequential, zero-padded 10-digit serials from a chosen start value. Serials are unique per product: an overlapping range for the same GTIN is rejected. |
 | **Application Identifiers** | Every serialized unit gets a human-readable element string with AIs (01) GTIN, (21) serial, (17) expiry date and (10) lot: `(01)04006381333931(21)0000000001(17)280630(10)LOT2026A` |
 | **GS1 DataMatrix** | The same data can be rendered as a GS1 DataMatrix symbol (ECC 200, FNC1 in first position, FNC1 separator after the variable-length serial), returned as SVG. A ZPL II label with the same symbol is available too. |
+| **GS1-128 logistic label** | A box or pallet can be exported as a ZPL II logistic label (4 x 6 inch): GS1-128 barcode of AI (00) + SSCC, SSCC in clear text, company, product, contents, lot and expiry. |
 | **Element string parsing** | `POST /api/gs1/parse` reads a bracketed or raw scanner element string (AIs 00, 01, 10, 11, 17, 21), checks check digits and dates and returns the elements with a per-element verdict. |
 | **SSCC** | Boxes and pallets get an 18-digit SSCC: extension digit, a 7-digit company prefix taken from the customer GLN, a 9-digit serial reference and a check digit. |
 | **Aggregation** | Verified units are packed into boxes and boxes onto pallets according to the capacities on the work order, giving a unit → box → pallet hierarchy. |
@@ -27,7 +28,9 @@ The symbol above encodes `(01)04006381333931(21)0000000001(17)280630(10)LOT2026A
 
 The ZPL label (`label.zpl`) is one fixed 50 x 30 mm layout. Its output was rendered with the Labelary API and the rendered symbol was decoded back with ZXing-cpp (GS1 content, `]d2`, GS separator after the serial) and libdmtx (FNC1 codewords at the start and after the serial). It has not been printed on a physical Zebra printer.
 
-Not covered: configurable label design, printing to hardware, GS1-128 linear barcodes, EPCIS events, randomized serials, regulatory reporting.
+The SSCC logistic label (`/api/packing-units/{id}/label.zpl`, a simplified GS1 logistic label) was checked the same way: rendered with Labelary, and the rendered GS1-128 barcode was decoded with ZXing-cpp (Code 128, `]C1`, content `(00)` + SSCC). The `^BC` encoding (`>;>8`) follows Zebra's ZPL II Programming Guide. Not printed on a physical Zebra printer, not graded with a barcode verifier.
+
+Not covered: configurable label design, printing to hardware, further logistic label fields (ship-to, content AIs), EPCIS events, randomized serials, regulatory reporting.
 
 ## Workflow
 
@@ -37,7 +40,7 @@ Not covered: configurable label design, printing to hardware, GS1-128 linear bar
 4. Print — a simulated printer marks units as printed; some fail at random.
 5. Verify — a simulated camera reads each printed code back and marks it verified or rejected; rejected units can be re-verified.
 6. Aggregate — verified units are grouped into boxes and pallets, each with its own SSCC, and the work order is completed.
-7. Fetch the DataMatrix symbol of any unit as SVG, or its ZPL label.
+7. Fetch the DataMatrix symbol of any unit as SVG, or its ZPL label; fetch the ZPL logistic label of any box or pallet.
 
 A serial number moves through `Generated → Printed → Verified / Rejected → Aggregated`.
 
@@ -120,6 +123,9 @@ curl $API/api/serialization/<serialId>/datamatrix -o unit.svg
 
 # ZPL II label of one unit (send it to a Zebra printer, or render it with e.g. Labelary)
 curl $API/api/serialization/<serialId>/label.zpl -o unit.zpl
+
+# ZPL II logistic label (GS1-128, SSCC) of a box or pallet; ids are in the work order detail
+curl $API/api/packing-units/<packingUnitId>/label.zpl -o pallet.zpl
 
 # parse a GS1 element string (bracketed form; raw scanner data with ]d2 and GS works too)
 curl -X POST $API/api/gs1/parse -H 'Content-Type: application/json' \

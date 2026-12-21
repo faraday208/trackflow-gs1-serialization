@@ -71,7 +71,7 @@ public class ZplLabelGenerator
         zpl.Append($"^FO{x},{y}^A0N,{height},{height - 4}^FH{FieldHexIndicator}^FD{EscapeField(text)}^FS\n");
     }
 
-    private static string CleanProductName(string? productName)
+    internal static string CleanProductName(string? productName)
     {
         if (string.IsNullOrWhiteSpace(productName))
             return string.Empty;

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - GS1 element string parser: `POST /api/gs1/parse` reads the bracketed form `(01)...(21)...` and raw scanner data (`]d2` / `]C1` / `]Q3` prefix, GS-terminated variable fields). Supports AIs 00, 01, 10, 11, 17 and 21, validates check digits and dates (including `DD = 00` and the GS1 century window) and reports problems per element; unknown AIs and broken structure return HTTP 400.
 - ZPL II item label: `GET /api/serialization/{serialId}/label.zpl` (203 dpi, about 50 x 30 mm) with a GS1 DataMatrix (`^BX`, ECC 200, FNC1 as `#1` escape) and human-readable GTIN, serial, expiry, lot and product name. Rendered and decoded in a test run; not printed on a physical Zebra printer.
+- ZPL II SSCC logistic label: `GET /api/packing-units/{id}/label.zpl` for a box or pallet (203 dpi, 4 x 6 inch). GS1-128 barcode of AI (00) + SSCC (`^BC` with `>;>8`: start code C, FNC1), SSCC in clear text, and company, product, box/item or pallet/box count, lot and expiry. Rendered with Labelary and the barcode decoded with ZXing-cpp (Code 128, `]C1`, `(00)` + SSCC); not printed on a physical Zebra printer.
 
 ## [1.1.0] - 2026-12-20
 

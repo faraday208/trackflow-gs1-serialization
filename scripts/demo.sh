@@ -63,3 +63,8 @@ step "GS1 DataMatrix for the first unit"
 serial_id=$(jq -r '.serialNumbers[0].id' <<<"$detail")
 curl -fsS "$API/api/serialization/$serial_id/datamatrix" -o datamatrix.svg
 echo "saved to datamatrix.svg"
+
+step "ZPL logistic label (GS1-128 SSCC) for the first pallet"
+pallet_id=$(jq -r '.packingUnits[0].id' <<<"$detail")
+curl -fsS "$API/api/packing-units/$pallet_id/label.zpl" -o pallet-label.zpl
+echo "saved to pallet-label.zpl"

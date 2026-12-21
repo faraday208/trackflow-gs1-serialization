@@ -232,6 +232,35 @@ public class AggregationService
     }
 
     /// <summary>
+    /// Builds the ZPL II logistic label (GS1-128 barcode of the SSCC plus company, product, contents, lot and expiry)
+    /// of a box or pallet. Returns null when the packing unit does not exist.
+    /// </summary>
+    public async Task<string?> GetLabelZplAsync(Guid packingUnitId)
+    {
+        var unit = await _context.PackingUnits
+            .Include(p => p.WorkOrder)
+                .ThenInclude(w => w.Product)
+                    .ThenInclude(pr => pr.Customer)
+            .FirstOrDefaultAsync(p => p.Id == packingUnitId);
+
+        if (unit == null)
+            return null;
+
+        var contentCount = unit.Type == PackingUnitType.Pallet
+            ? await _context.PackingUnits.CountAsync(p => p.ParentId == unit.Id)
+            : await _context.SerialNumbers.CountAsync(s => s.PackingUnitId == unit.Id);
+
+        return ZplSsccLabelGenerator.Generate(
+            unit.SSCC,
+            unit.Type,
+            contentCount,
+            unit.WorkOrder.Product.Customer.CompanyName,
+            unit.WorkOrder.Product.Name,
+            unit.WorkOrder.LotNumber,
+            unit.WorkOrder.ExpiryDate);
+    }
+
+    /// <summary>
     /// Company prefix used in SSCCs: the first 7 digits of the customer's GLN
     /// </summary>
     private static string GetCompanyPrefix(string gln)
