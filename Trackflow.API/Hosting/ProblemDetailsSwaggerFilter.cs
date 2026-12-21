@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace Trackflow.API.Hosting;
@@ -15,10 +15,16 @@ public sealed class ProblemDetailsSwaggerFilter : IOperationFilter
 
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
+        if (operation.Responses is null)
+            return;
+
         foreach (var response in operation.Responses.Values)
         {
+            if (response.Content is null)
+                continue;
+
             var problem = response.Content.Values.FirstOrDefault(
-                media => media.Schema?.Reference?.Id == nameof(ProblemDetails));
+                media => media.Schema is OpenApiSchemaReference { Reference.Id: nameof(ProblemDetails) });
             if (problem is null)
                 continue;
 

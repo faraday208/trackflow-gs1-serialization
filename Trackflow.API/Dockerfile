@@ -1,10 +1,11 @@
 # Build stage. It always runs on the build machine's own architecture ($BUILDPLATFORM): the published output is
 # framework-dependent managed code plus the native SQLite libraries of every platform (runtimes/<rid>/native), so one
 # build serves linux/amd64 and linux/arm64, and an arm64 image can be built on x86 without emulating the compiler.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Copy csproj files and restore
+# Copy the build configuration and the csproj files, then restore
+COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY Trackflow.Domain/Trackflow.Domain.csproj Trackflow.Domain/
 COPY Trackflow.Application/Trackflow.Application.csproj Trackflow.Application/
 COPY Trackflow.Infrastructure/Trackflow.Infrastructure.csproj Trackflow.Infrastructure/
@@ -21,7 +22,7 @@ COPY Trackflow.API/ Trackflow.API/
 RUN dotnet publish Trackflow.API/Trackflow.API.csproj -c Release -o /app/publish --no-restore
 
 # Runtime stage
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 EXPOSE 8080
 

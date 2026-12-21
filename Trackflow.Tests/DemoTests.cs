@@ -176,6 +176,14 @@ public class DemoResetServiceTests
         Assert.True(condition(), "condition not reached");
     }
 
+    // Since .NET 10 BackgroundService.StartAsync returns before ExecuteAsync has run, so the first schedule log (and the
+    // timer behind it) appears asynchronously; before .NET 10 it was already there when StartAsync returned.
+    private static async Task StartAndWaitForFirstScheduleAsync(DemoResetService service, ListLogger log)
+    {
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => log.Count("Next demo reset") == 1);
+    }
+
     private static DemoResetService Create(FakeTimeProvider time, IDemoReset reset, ListLogger log, int hour = 3) =>
         new(reset, new DemoOptions { Enabled = true, ResetHourUtc = hour, ResetRetryMinutes = 15 }, time, log);
 
@@ -187,7 +195,7 @@ public class DemoResetServiceTests
         var log = new ListLogger();
         var service = Create(time, reset, log);
 
-        await service.StartAsync(CancellationToken.None);
+        await StartAndWaitForFirstScheduleAsync(service, log);
         Assert.Equal(1, log.Count("Next demo reset"));
 
         time.Advance(TimeSpan.FromHours(16)); // 02:00
@@ -214,7 +222,7 @@ public class DemoResetServiceTests
         var log = new ListLogger();
         var service = Create(time, reset, log);
 
-        await service.StartAsync(CancellationToken.None);
+        await StartAndWaitForFirstScheduleAsync(service, log);
         time.Advance(TimeSpan.FromHours(1));
         await WaitUntilAsync(() => reset.Calls == 1);
         await WaitUntilAsync(() => log.Count("Demo reset failed") == 1);
@@ -239,7 +247,7 @@ public class DemoResetServiceTests
         var log = new ListLogger();
         var service = Create(time, reset, log);
 
-        await service.StartAsync(CancellationToken.None);
+        await StartAndWaitForFirstScheduleAsync(service, log);
         time.Advance(TimeSpan.FromHours(1));
         await WaitUntilAsync(() => log.Count("The daily reset is disabled") == 1);
 

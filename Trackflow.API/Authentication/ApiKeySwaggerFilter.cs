@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace Trackflow.API.Authentication;
@@ -15,13 +15,12 @@ public sealed class ApiKeySwaggerFilter : IOperationFilter
         if (safe || anonymous)
             return;
 
+        operation.Security ??= [];
         operation.Security.Add(new OpenApiSecurityRequirement
         {
-            [new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = ApiKeyDefaults.Scheme }
-            }] = Array.Empty<string>()
+            [new OpenApiSecuritySchemeReference(ApiKeyDefaults.Scheme, context.Document)] = []
         });
+        operation.Responses ??= [];
         operation.Responses.TryAdd("401", new OpenApiResponse { Description = "Missing or invalid API key" });
     }
 }

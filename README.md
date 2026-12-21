@@ -1,6 +1,6 @@
 # Trackflow
 
-A GS1 serialization and aggregation **simulation** built with .NET 8.
+A GS1 serialization and aggregation **simulation** built with .NET 10.
 
 Trackflow models what a line-level serialization system does on a packaging line: it takes a work order, generates a serial number for every unit, builds the GS1 element string that would be printed on it, pretends to print and camera-verify each code, and then aggregates the verified units into boxes and pallets identified by SSCCs. For every unit it can also render the GS1 DataMatrix symbol that would be printed on the pack.
 
@@ -143,7 +143,7 @@ curl -X POST $API/api/gs1/parse -H 'Content-Type: application/json' \
 
 ### Windows client
 
-The operator client is a Windows Forms application and needs Windows with the .NET 8 SDK:
+The operator client is a Windows Forms application and needs Windows with the .NET 10 SDK:
 
 ```bash
 dotnet run --project Trackflow.Client

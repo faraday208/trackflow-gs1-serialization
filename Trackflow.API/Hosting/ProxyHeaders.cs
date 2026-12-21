@@ -23,7 +23,7 @@ namespace Trackflow.API.Hosting;
 /// </summary>
 public static class ProxyHeaders
 {
-    private static readonly Microsoft.AspNetCore.HttpOverrides.IPNetwork[] TrustedNetworks =
+    private static readonly System.Net.IPNetwork[] TrustedNetworks =
     [
         new(IPAddress.Parse("127.0.0.0"), 8),
         new(IPAddress.IPv6Loopback, 128),
@@ -45,9 +45,9 @@ public static class ProxyHeaders
             o.ForwardedForHeaderName = options.ForwardedForHeader.Trim();
             o.ForwardLimit = 1;
             o.KnownProxies.Clear();
-            o.KnownNetworks.Clear();
+            o.KnownIPNetworks.Clear();
             foreach (var network in TrustedNetworks)
-                o.KnownNetworks.Add(network);
+                o.KnownIPNetworks.Add(network);
         });
     }
 

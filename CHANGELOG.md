@@ -3,6 +3,20 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+- **Runtime: .NET 8 to .NET 10 (LTS).** All projects target `net10.0` (the Windows Forms client `net10.0-windows`). EF Core, the SQL Server and SQLite providers, the health check package and `Microsoft.AspNetCore.Mvc.Testing` move to 10.0.16; `Microsoft.Extensions.TimeProvider.Testing` to 10.11.1. The Docker image uses `mcr.microsoft.com/dotnet/sdk:10.0` and `aspnet:10.0` (Ubuntu based; the non-root `app` user and port 8080 are unchanged) and CI uses `dotnet-version: 10.0.x`. The HTTP contract, status codes, JSON shapes, routes and the data model are unchanged; no new EF migration is needed (`dotnet ef migrations has-pending-model-changes` reports none for SQL Server).
+- Swashbuckle.AspNetCore 6.5 to 10.3.1 (Microsoft.OpenApi 2.x). The two Swagger filters were adapted to the new object model; Swagger UI stays at `/swagger` and error responses are still documented as `application/problem+json`. The generated document is OpenAPI 3.0.4 instead of 3.0.1, standard status phrases replace the generic response descriptions ("OK" instead of "Success"), the three file endpoints (`label.zpl` x2, `datamatrix`) now list their `text/plain` / `image/svg+xml` response content, and operations carry a top-level tag list.
+- Forwarded headers now use `System.Net.IPNetwork` and `ForwardedHeadersOptions.KnownIPNetworks` (the `Microsoft.AspNetCore.HttpOverrides.IPNetwork` and `KnownNetworks` members are obsolete in ASP.NET Core 10). Same trusted networks, same behaviour.
+
+### Added
+- Build hygiene: `Directory.Packages.props` (central package management, every version pinned exactly, no floating versions), `Directory.Build.props` (`Nullable` and `ImplicitUsings`, previously repeated in every project), `global.json` (SDK 10.0, `rollForward: latestFeature`) and a minimal `.editorconfig` (charset, indentation, end of line, final newline). Warnings are not treated as errors yet.
+
+### Tests
+- The test host replaces the database with `RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>()` in addition to the options registration: since EF Core 9 every `AddDbContext` call keeps its configuration, so removing only the options left the SQL Server provider registered next to SQLite.
+- The demo reset schedule tests wait for the first "Next demo reset" log after `StartAsync`: since .NET 10 `BackgroundService.StartAsync` returns before `ExecuteAsync` has started. The assertions are unchanged.
+
 ## [1.6.0] - 2026-12-21
 
 ### Changed

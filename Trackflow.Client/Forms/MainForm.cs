@@ -370,7 +370,7 @@ public class MainForm : Form
 
             foreach (var c in customers)
             {
-                grid.Rows.Add(c.Id, c.CompanyName, c.GLN, c.Description);
+                grid.Rows.Add(c.Id, c.CompanyName, c.GLN, c.Description!); // null is a valid cell value; the .NET 10 annotation of Rows.Add is stricter than the behaviour
             }
 
             _contentPanel.Controls.Add(grid);
