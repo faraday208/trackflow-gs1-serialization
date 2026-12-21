@@ -8,7 +8,6 @@ namespace Trackflow.Tests;
 
 /// <summary>
 /// Every POST that creates a resource and answers 201 names the new resource in <c>Location</c>, and that URL answers 200.
-/// (Boxes and pallets also answer 201 but have no endpoint of their own: see ApiErrorContractTests.)
 /// </summary>
 public class LocationHeaderTests
 {
@@ -51,6 +50,26 @@ public class LocationHeaderTests
 
         var created = await response.ExpectAsync<WorkOrderDto>(HttpStatusCode.Created);
         await AssertLocationReturnsAsync(client, response, created.Id);
+    }
+
+    [Fact]
+    public async Task CreateBoxAndPallet_Are201_WithALocationThatReturnsThePackingUnit()
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+        var wo = await CreateWorkOrderAsync(client, SeedProduct1Id, quantity: 2, boxCapacity: 2, palletCapacity: 1, serialStart: 8000);
+        await VerifyAllAsync(client, wo.Id);
+        var serialIds = (await DetailAsync(client, wo.Id)).SerialNumbers.Select(s => s.Id).ToList();
+
+        var boxResponse = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", serialIds);
+        var box = await boxResponse.ExpectAsync<PackingUnitDto>(HttpStatusCode.Created);
+        await AssertLocationReturnsAsync(client, boxResponse, box.Id);
+        Assert.EndsWith("/api/packing-units/" + box.Id, boxResponse.Headers.Location!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+
+        var palletResponse = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", new[] { box.Id });
+        var pallet = await palletResponse.ExpectAsync<PackingUnitDto>(HttpStatusCode.Created);
+        await AssertLocationReturnsAsync(client, palletResponse, pallet.Id);
+        Assert.EndsWith("/api/packing-units/" + pallet.Id, palletResponse.Headers.Location!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task AssertLocationReturnsAsync(HttpClient client, HttpResponseMessage created, Guid id)

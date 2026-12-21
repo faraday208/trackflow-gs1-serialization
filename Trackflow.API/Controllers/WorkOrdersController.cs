@@ -111,7 +111,7 @@ public class WorkOrdersController : ControllerBase
     public async Task<ActionResult<PackingUnitDto>> CreateBox(Guid id, [FromBody] List<Guid> serialNumberIds, CancellationToken cancellationToken)
     {
         var box = await _aggregationService.CreateBoxAsync(id, serialNumberIds, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, box); // no GET endpoint for a single packing unit, hence no Location header
+        return CreatedAtAction(nameof(PackingUnitsController.GetById), "PackingUnits", new { id = box.Id }, box);
     }
 
     [HttpPost("{id:guid}/pallets")]
@@ -122,7 +122,7 @@ public class WorkOrdersController : ControllerBase
     public async Task<ActionResult<PackingUnitDto>> CreatePallet(Guid id, [FromBody] List<Guid> boxIds, CancellationToken cancellationToken)
     {
         var pallet = await _aggregationService.CreatePalletAsync(id, boxIds, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, pallet);
+        return CreatedAtAction(nameof(PackingUnitsController.GetById), "PackingUnits", new { id = pallet.Id }, pallet);
     }
 
     [HttpDelete("{id:guid}")]

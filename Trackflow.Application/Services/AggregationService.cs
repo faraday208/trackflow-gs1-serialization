@@ -11,6 +11,7 @@ namespace Trackflow.Application.Services;
 public class AggregationService
 {
     private readonly AppDbContext _context;
+    private readonly GS1128BarcodeGenerator _barcodeGenerator = new();
 
     public AggregationService(AppDbContext context)
     {
@@ -259,6 +260,85 @@ public class AggregationService
                 ItemCount = boxes.Count
             };
         }, onParentMissing: () => throw new NotFoundException("Work order not found"), cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Loads one box or pallet with its children (pallet) or serial numbers (box).
+    /// Returns null when the packing unit does not exist, is deleted or belongs to a deleted work order.
+    /// </summary>
+    public async Task<PackingUnitDetailDto?> GetPackingUnitAsync(Guid packingUnitId, CancellationToken cancellationToken = default)
+    {
+        var unit = await _context.PackingUnits
+            .Include(p => p.WorkOrder)
+            .FirstOrDefaultAsync(p => p.Id == packingUnitId, cancellationToken);
+
+        if (unit == null)
+            return null;
+
+        var children = new List<PackingUnitDto>();
+        var serials = new List<SerialNumberDto>();
+        if (unit.Type == PackingUnitType.Pallet)
+        {
+            var boxes = await _context.PackingUnits
+                .Where(p => p.ParentId == unit.Id)
+                .OrderBy(p => p.SSCC)
+                .ToListAsync(cancellationToken);
+            var boxIds = boxes.Select(b => b.Id).ToList();
+            var serialsPerBox = await _context.SerialNumbers
+                .Where(s => s.PackingUnitId != null && boxIds.Contains(s.PackingUnitId.Value))
+                .GroupBy(s => s.PackingUnitId!.Value)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+
+            children = boxes.Select(b => new PackingUnitDto
+            {
+                Id = b.Id,
+                Type = b.Type,
+                SSCC = b.SSCC,
+                ParentId = b.ParentId,
+                ItemCount = serialsPerBox.GetValueOrDefault(b.Id)
+            }).ToList();
+        }
+        else
+        {
+            serials = await _context.SerialNumbers
+                .Where(s => s.PackingUnitId == unit.Id)
+                .OrderBy(s => s.Serial)
+                .Select(s => new SerialNumberDto
+                {
+                    Id = s.Id,
+                    Serial = s.Serial,
+                    Status = s.Status,
+                    GS1Barcode = s.GS1Barcode,
+                    PackingUnitId = s.PackingUnitId
+                })
+                .ToListAsync(cancellationToken);
+        }
+
+        return new PackingUnitDetailDto
+        {
+            Id = unit.Id,
+            Type = unit.Type,
+            SSCC = unit.SSCC,
+            ParentId = unit.ParentId,
+            WorkOrderId = unit.WorkOrderId,
+            ItemCount = unit.Type == PackingUnitType.Pallet ? children.Count : serials.Count,
+            Children = children,
+            SerialNumbers = serials
+        };
+    }
+
+    /// <summary>
+    /// Builds the GS1-128 barcode (AI (00) + SSCC, no human-readable text) of a box or pallet as SVG.
+    /// Returns null when the packing unit does not exist, is deleted or belongs to a deleted work order.
+    /// </summary>
+    public async Task<string?> GetBarcodeSvgAsync(Guid packingUnitId, int moduleWidth = GS1128BarcodeGenerator.DefaultModuleWidth, CancellationToken cancellationToken = default)
+    {
+        var unit = await _context.PackingUnits
+            .Include(p => p.WorkOrder)
+            .FirstOrDefaultAsync(p => p.Id == packingUnitId, cancellationToken);
+
+        return unit == null ? null : _barcodeGenerator.GenerateSsccSvg(unit.SSCC, moduleWidth);
     }
 
     /// <summary>

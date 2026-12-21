@@ -78,6 +78,22 @@ public sealed record PackingUnitDto
     public List<PackingUnitDto> Children { get; init; } = new();
 }
 
+/// <summary>One box or pallet with everything a label needs: its place in the hierarchy and its contents.</summary>
+public sealed record PackingUnitDetailDto
+{
+    public Guid Id { get; init; }
+    public PackingUnitType Type { get; init; }
+    public string SSCC { get; init; } = string.Empty;
+    public Guid? ParentId { get; init; }
+    public Guid WorkOrderId { get; init; }
+    /// <summary>Box: number of serials in it; pallet: number of boxes on it.</summary>
+    public int ItemCount { get; init; }
+    /// <summary>Pallet: its boxes (same shape as the children in the work order detail). Empty for a box.</summary>
+    public List<PackingUnitDto> Children { get; init; } = new();
+    /// <summary>Box: the serial numbers in it, ordered by serial. Empty for a pallet.</summary>
+    public List<SerialNumberDto> SerialNumbers { get; init; } = new();
+}
+
 public sealed record AggregationResultDto
 {
     public Guid WorkOrderId { get; init; }

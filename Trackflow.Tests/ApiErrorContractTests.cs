@@ -204,7 +204,7 @@ public class ApiErrorContractTests
     // --- 201 ---
 
     [Fact]
-    public async Task CreatingBoxesAndPallets_Is201_WithoutALocationHeader()
+    public async Task CreatingBoxesAndPallets_Is201_WithALocationHeader()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -216,9 +216,9 @@ public class ApiErrorContractTests
         var boxDto = await box.ExpectAsync<PackingUnitDto>(HttpStatusCode.Created);
         var pallet = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", new[] { boxDto.Id });
 
-        Assert.Null(box.Headers.Location);
+        Assert.NotNull(box.Headers.Location);
         await pallet.ExpectAsync<PackingUnitDto>(HttpStatusCode.Created);
-        Assert.Null(pallet.Headers.Location);
+        Assert.NotNull(pallet.Headers.Location);
     }
 
     // --- other failures stay what they are ---

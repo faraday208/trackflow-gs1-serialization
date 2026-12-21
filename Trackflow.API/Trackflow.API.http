@@ -41,6 +41,18 @@ X-Api-Key: {{apiKey}}
 GET {{Trackflow.API_HostAddress}}/api/serialization/00000000-0000-0000-0000-000000000000/label.zpl
 Accept: text/plain
 
+### Deployment info: version, demo mode, next reset, whether writes need a key (GET, no API key)
+GET {{Trackflow.API_HostAddress}}/api/meta
+Accept: application/json
+
+### One box or pallet with its children or serial numbers (replace the id with a packing unit id from /api/workorders/{id}/detail)
+GET {{Trackflow.API_HostAddress}}/api/packing-units/00000000-0000-0000-0000-000000000000
+Accept: application/json
+
+### GS1-128 barcode (AI 00 + SSCC) of a box or pallet as SVG (replace the id)
+GET {{Trackflow.API_HostAddress}}/api/packing-units/00000000-0000-0000-0000-000000000000/barcode.svg
+Accept: image/svg+xml
+
 ### ZPL logistic label (GS1-128, SSCC) of a box or pallet (replace the id with a packing unit id from /api/workorders/{id}/detail)
 GET {{Trackflow.API_HostAddress}}/api/packing-units/00000000-0000-0000-0000-000000000000/label.zpl
 Accept: text/plain

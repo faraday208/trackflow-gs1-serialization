@@ -243,8 +243,8 @@ public class CancellationTests
             .ToList();
 
         Assert.Empty(asyncWithoutToken);
-        // The two actions that compute in memory and never await anything have nothing to cancel
-        Assert.Equal(new[] { "CustomersController.GenerateGLN", "GS1Controller.Parse" }, synchronous);
+        // The three actions that compute in memory and never await anything have nothing to cancel
+        Assert.Equal(new[] { "CustomersController.GenerateGLN", "GS1Controller.Parse", "MetaController.Get" }, synchronous);
     }
 
     /// <summary>The real API on SQLite in memory with a probe in the database pipeline and a log capture.</summary>

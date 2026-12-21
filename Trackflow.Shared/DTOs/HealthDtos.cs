@@ -17,3 +17,14 @@ public sealed record HealthCheckDto
     public string? Exception { get; init; }
     public List<string> Tags { get; init; } = new();
 }
+
+/// <summary>What a client needs to describe this deployment: version, demo mode and whether writing needs an API key.</summary>
+public sealed record MetaDto
+{
+    public string Version { get; init; } = string.Empty;
+    public bool Demo { get; init; }
+    /// <summary>When the next scheduled demo reset happens (UTC); null when demo mode is off or the reset is disabled.</summary>
+    public DateTimeOffset? NextResetAt { get; init; }
+    /// <summary>True when write requests need the <c>X-Api-Key</c> header; reading never does.</summary>
+    public bool WriteProtected { get; init; }
+}

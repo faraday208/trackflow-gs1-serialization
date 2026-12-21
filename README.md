@@ -139,6 +139,13 @@ curl $API/api/serialization/<serialId>/label.zpl -o unit.zpl
 # ZPL II logistic label (GS1-128, SSCC) of a box or pallet; ids are in the work order detail
 curl $API/api/packing-units/<packingUnitId>/label.zpl -o pallet.zpl
 
+# one box or pallet (children or serials) and its GS1-128 barcode (AI 00 + SSCC) as SVG
+curl $API/api/packing-units/<packingUnitId>
+curl $API/api/packing-units/<packingUnitId>/barcode.svg -o sscc.svg
+
+# deployment info: version, demo mode, next demo reset, whether writes need a key
+curl $API/api/meta
+
 # parse a GS1 element string (bracketed form; raw scanner data with ]d2 and GS works too)
 curl -X POST $API/api/gs1/parse -H 'Content-Type: application/json' \
   -d '{"data":"(01)04006381333931(21)0000000001(17)280630(10)LOT2026A"}'
@@ -173,7 +180,7 @@ dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 
 The API tests (authentication and every controller) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation. The printer and camera simulations fail units at random and the random source is not injectable, so their tests assert the invariants that hold for every outcome (status matches the reported result, counts add up) and use tampered barcodes and the manual retry for the deterministic paths.
 
-Measured line coverage is about 99% and branch coverage about 94% (816 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
+Measured line coverage is about 99% and branch coverage about 94% (845 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
 
 ```bash
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverage" --results-directory TestResults \
@@ -289,7 +296,7 @@ The work order limits are checked inside the lock of the product row. On SQLite 
 
 Every endpoint that writes (POST, PUT, PATCH, DELETE) requires an API key in the `X-Api-Key` header. It is a standard ASP.NET Core authentication scheme (`ApiKey`) plus a fallback authorization policy, so a new write endpoint is protected by default. A missing or wrong key answers `401` with a generic `application/problem+json` body and `WWW-Authenticate: ApiKey`. The key is compared in constant time and never logged.
 
-Open without a key: all GET endpoints (lists, details, DataMatrix image, ZPL labels, work order status), `/health*`, Swagger, and `POST /api/gs1/parse` (pure computation, writes nothing). Note that the simulation steps that change state (PLC start/stop, print, verify, aggregate, reset) are writes and need the key.
+Open without a key: all GET endpoints (lists, details, DataMatrix image, SSCC barcode image, ZPL labels, work order status, `/api/meta`), `/health*`, Swagger, and `POST /api/gs1/parse` (pure computation, writes nothing). Note that the simulation steps that change state (PLC start/stop, print, verify, aggregate, reset) are writes and need the key.
 
 The key comes from the `Auth__ApiKey` environment variable (configuration `Auth:ApiKey`). With Docker Compose set `TRACKFLOW_API_KEY` in `.env` or in the shell:
 

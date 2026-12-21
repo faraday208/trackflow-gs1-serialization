@@ -225,6 +225,30 @@ public class OpenApiDocumentTests
     }
 
     [Fact]
+    public async Task Packing_unit_and_meta_read_endpoints_are_documented_without_the_key()
+    {
+        using var factory = new ApiFactory("a-key", "Production");
+        using var client = factory.CreateClient();
+        var paths = (await LoadAsync(client)).GetProperty("paths");
+
+        foreach (var path in new[] { "/api/packing-units/{id}", "/api/packing-units/{id}/barcode.svg", "/api/packing-units/{id}/label.zpl", "/api/meta" })
+        {
+            var get = paths.GetProperty(path).GetProperty("get");
+            Assert.False(get.TryGetProperty("security", out _), path);
+            Assert.True(get.GetProperty("responses").TryGetProperty("200", out _), path);
+        }
+
+        var barcode = paths.GetProperty("/api/packing-units/{id}/barcode.svg").GetProperty("get");
+        Assert.True(barcode.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("image/svg+xml", out _));
+        Assert.True(barcode.GetProperty("responses").GetProperty("404").GetProperty("content").TryGetProperty("application/problem+json", out _));
+        var unit = paths.GetProperty("/api/packing-units/{id}").GetProperty("get").GetProperty("responses");
+        Assert.Equal("#/components/schemas/PackingUnitDetailDto",
+            unit.GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(unit.TryGetProperty("404", out _));
+        Assert.True(paths.GetProperty("/api/WorkOrders/{id}/boxes").GetProperty("post").GetProperty("responses").TryGetProperty("201", out _));
+    }
+
+    [Fact]
     public async Task XML_documentation_comments_reach_the_document()
     {
         using var factory = new ApiFactory(null);
