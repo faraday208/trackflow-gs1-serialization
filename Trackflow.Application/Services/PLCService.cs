@@ -31,10 +31,10 @@ public class PLCService
     /// <summary>
     /// Starts the production line
     /// </summary>
-    public async Task<PLCStatus> StartProductionAsync(Guid workOrderId)
+    public async Task<PLCStatus> StartProductionAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+            .FirstOrDefaultAsync(w => w.Id == workOrderId, cancellationToken);
 
         if (workOrder == null)
             throw new NotFoundException("Work order not found");
@@ -75,10 +75,10 @@ public class PLCService
     /// <summary>
     /// Stops the production line
     /// </summary>
-    public async Task<PLCStatus> StopProductionAsync(Guid workOrderId)
+    public async Task<PLCStatus> StopProductionAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+            .FirstOrDefaultAsync(w => w.Id == workOrderId, cancellationToken);
 
         if (workOrder == null)
             throw new NotFoundException("Work order not found");
@@ -111,9 +111,9 @@ public class PLCService
     /// Gets the PLC status
     /// </summary>
     /// <exception cref="NotFoundException">The work order does not exist</exception>
-    public async Task<PLCStatus> GetStatusAsync(Guid workOrderId)
+    public async Task<PLCStatus> GetStatusAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
-        if (!await _context.WorkOrders.AnyAsync(w => w.Id == workOrderId))
+        if (!await _context.WorkOrders.AnyAsync(w => w.Id == workOrderId, cancellationToken))
             throw new NotFoundException("Work order not found");
 
         lock (_lock)
@@ -136,11 +136,11 @@ public class PLCService
     /// Pallet complete signal
     /// </summary>
     /// <exception cref="NotFoundException">The pallet does not exist</exception>
-    public async Task<bool> PalletCompleteSignalAsync(Guid palletId)
+    public async Task<bool> PalletCompleteSignalAsync(Guid palletId, CancellationToken cancellationToken = default)
     {
         var pallet = await _context.PackingUnits
             .Include(p => p.WorkOrder)
-            .FirstOrDefaultAsync(p => p.Id == palletId && p.Type == PackingUnitType.Pallet);
+            .FirstOrDefaultAsync(p => p.Id == palletId && p.Type == PackingUnitType.Pallet, cancellationToken);
 
         if (pallet == null)
         {
@@ -158,11 +158,11 @@ public class PLCService
     /// <summary>
     /// Production status statistics
     /// </summary>
-    public async Task<ProductionStatus> GetProductionStatusAsync(Guid workOrderId)
+    public async Task<ProductionStatus> GetProductionStatusAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
             .Include(w => w.SerialNumbers)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+            .FirstOrDefaultAsync(w => w.Id == workOrderId, cancellationToken);
 
         if (workOrder == null)
             throw new NotFoundException("Work order not found");

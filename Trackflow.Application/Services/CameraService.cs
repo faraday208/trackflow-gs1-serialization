@@ -31,10 +31,10 @@ public class CameraService
     /// Verifies a single serial number
     /// </summary>
     /// <exception cref="NotFoundException">The serial number does not exist</exception>
-    public async Task<VerifyResult> VerifyAsync(Guid serialNumberId, DateTime? inspectedAt = null)
+    public async Task<VerifyResult> VerifyAsync(Guid serialNumberId, DateTime? inspectedAt = null, CancellationToken cancellationToken = default)
     {
         var serial = await _context.SerialNumbers
-            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId, cancellationToken);
 
         if (serial == null)
             throw new NotFoundException("Serial number not found");
@@ -52,7 +52,7 @@ public class CameraService
 
         // Simulation: 30-100ms delay
         var delay = _random.Next(30, 101);
-        await Task.Delay(delay);
+        await Task.Delay(delay, cancellationToken);
 
         // GS1 format check
         var isValidFormat = ValidateGS1Format(serial.GS1Barcode);
@@ -60,7 +60,7 @@ public class CameraService
         {
             serial.Status = SerialNumberStatus.Rejected;
             serial.InspectedAt = inspectedAt ?? SerialNumber.NowUtcMs();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             _logger.LogWarning("GS1 format error: {Serial}, Barcode: {Barcode}", serial.Serial, serial.GS1Barcode);
 
@@ -81,7 +81,7 @@ public class CameraService
         {
             serial.Status = SerialNumberStatus.Verified;
             serial.InspectedAt = inspectedAt ?? SerialNumber.NowUtcMs();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             _logger.LogInformation("Serial number verified: {Serial} ({Delay}ms)", serial.Serial, delay);
 
@@ -98,7 +98,7 @@ public class CameraService
         // Simulation: read error
         serial.Status = SerialNumberStatus.Rejected;
         serial.InspectedAt = inspectedAt ?? SerialNumber.NowUtcMs();
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
 
         _logger.LogWarning("Camera read error (simulated): {Serial}", serial.Serial);
 
@@ -115,11 +115,11 @@ public class CameraService
     /// <summary>
     /// Verifies the printed serial numbers of a work order in batch
     /// </summary>
-    public async Task<VerifyBatchResult> VerifyBatchAsync(Guid workOrderId)
+    public async Task<VerifyBatchResult> VerifyBatchAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
             .Include(w => w.SerialNumbers)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+            .FirstOrDefaultAsync(w => w.Id == workOrderId, cancellationToken);
 
         if (workOrder == null)
             throw new NotFoundException("Work order not found");
@@ -143,7 +143,7 @@ public class CameraService
 
         foreach (var serial in serialsToVerify)
         {
-            var verifyResult = await VerifyAsync(serial.Id, batchTime);
+            var verifyResult = await VerifyAsync(serial.Id, batchTime, cancellationToken);
             result.Details.Add(verifyResult);
 
             if (verifyResult.Success)
@@ -162,10 +162,10 @@ public class CameraService
     /// Re-verifies a rejected serial (manual check). Fails when the stored barcode is malformed.
     /// </summary>
     /// <exception cref="NotFoundException">The serial number does not exist</exception>
-    public async Task<VerifyResult> RetryVerifyAsync(Guid serialNumberId)
+    public async Task<VerifyResult> RetryVerifyAsync(Guid serialNumberId, CancellationToken cancellationToken = default)
     {
         var serial = await _context.SerialNumbers
-            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId, cancellationToken);
 
         if (serial == null)
             throw new NotFoundException("Serial number not found");
@@ -198,7 +198,7 @@ public class CameraService
 
         serial.Status = SerialNumberStatus.Verified;
         serial.InspectedAt = SerialNumber.NowUtcMs();
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("Rejected serial manually verified: {Serial}", serial.Serial);
 

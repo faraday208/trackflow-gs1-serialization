@@ -21,18 +21,18 @@ public class CustomersController : ControllerBase
 
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<CustomerDto>>> GetAll()
+    public async Task<ActionResult<List<CustomerDto>>> GetAll(CancellationToken cancellationToken)
     {
-        var customers = await _customerService.GetAllAsync();
+        var customers = await _customerService.GetAllAsync(cancellationToken);
         return Ok(customers);
     }
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<CustomerDto>> GetById(Guid id)
+    public async Task<ActionResult<CustomerDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var customer = await _customerService.GetByIdAsync(id)
+        var customer = await _customerService.GetByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException("Customer not found");
 
         return Ok(customer);
@@ -42,9 +42,9 @@ public class CustomersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<CustomerDto>> Create(CreateCustomerDto dto)
+    public async Task<ActionResult<CustomerDto>> Create(CreateCustomerDto dto, CancellationToken cancellationToken)
     {
-        var customer = await _customerService.CreateAsync(dto);
+        var customer = await _customerService.CreateAsync(dto, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = customer.Id }, customer);
     }
 
@@ -52,9 +52,9 @@ public class CustomersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
-        if (!await _customerService.DeleteAsync(id))
+        if (!await _customerService.DeleteAsync(id, cancellationToken))
             throw new NotFoundException("Customer not found");
 
         return NoContent();
@@ -65,9 +65,9 @@ public class CustomersController : ControllerBase
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<CustomerDto>> Update(Guid id, UpdateCustomerDto dto)
+    public async Task<ActionResult<CustomerDto>> Update(Guid id, UpdateCustomerDto dto, CancellationToken cancellationToken)
     {
-        var customer = await _customerService.UpdateAsync(id, dto)
+        var customer = await _customerService.UpdateAsync(id, dto, cancellationToken)
             ?? throw new NotFoundException("Customer not found");
 
         return Ok(customer);

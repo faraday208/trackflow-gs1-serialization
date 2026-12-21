@@ -35,9 +35,9 @@ public class SerializationController : ControllerBase
     [HttpPost("{workOrderId:guid}/print")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<PrintBatchResult>> PrintAll(Guid workOrderId)
+    public async Task<ActionResult<PrintBatchResult>> PrintAll(Guid workOrderId, CancellationToken cancellationToken)
     {
-        var result = await _printerService.PrintBatchAsync(workOrderId);
+        var result = await _printerService.PrintBatchAsync(workOrderId, cancellationToken: cancellationToken);
         return Ok(result);
     }
 
@@ -47,9 +47,9 @@ public class SerializationController : ControllerBase
     [HttpPost("{workOrderId:guid}/print/{count:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<PrintBatchResult>> PrintCount(Guid workOrderId, int count)
+    public async Task<ActionResult<PrintBatchResult>> PrintCount(Guid workOrderId, int count, CancellationToken cancellationToken)
     {
-        var result = await _printerService.PrintBatchAsync(workOrderId, count);
+        var result = await _printerService.PrintBatchAsync(workOrderId, count, cancellationToken);
         return Ok(result);
     }
 
@@ -59,9 +59,9 @@ public class SerializationController : ControllerBase
     [HttpPost("{workOrderId:guid}/verify")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<VerifyBatchResult>> VerifyAll(Guid workOrderId)
+    public async Task<ActionResult<VerifyBatchResult>> VerifyAll(Guid workOrderId, CancellationToken cancellationToken)
     {
-        var result = await _cameraService.VerifyBatchAsync(workOrderId);
+        var result = await _cameraService.VerifyBatchAsync(workOrderId, cancellationToken);
         return Ok(result);
     }
 
@@ -71,9 +71,9 @@ public class SerializationController : ControllerBase
     [HttpPost("{serialId:guid}/verify-single")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<VerifyResult>> VerifySingle(Guid serialId)
+    public async Task<ActionResult<VerifyResult>> VerifySingle(Guid serialId, CancellationToken cancellationToken)
     {
-        var result = await _cameraService.VerifyAsync(serialId);
+        var result = await _cameraService.VerifyAsync(serialId, cancellationToken: cancellationToken);
         return Ok(result);
     }
 
@@ -83,9 +83,9 @@ public class SerializationController : ControllerBase
     [HttpPost("{serialId:guid}/retry-verify")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<VerifyResult>> RetryVerify(Guid serialId)
+    public async Task<ActionResult<VerifyResult>> RetryVerify(Guid serialId, CancellationToken cancellationToken)
     {
-        var result = await _cameraService.RetryVerifyAsync(serialId);
+        var result = await _cameraService.RetryVerifyAsync(serialId, cancellationToken: cancellationToken);
         return Ok(result);
     }
 
@@ -95,9 +95,9 @@ public class SerializationController : ControllerBase
     [HttpGet("{workOrderId:guid}/status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ProductionStatus>> GetStatus(Guid workOrderId)
+    public async Task<ActionResult<ProductionStatus>> GetStatus(Guid workOrderId, CancellationToken cancellationToken)
     {
-        var result = await _plcService.GetProductionStatusAsync(workOrderId);
+        var result = await _plcService.GetProductionStatusAsync(workOrderId, cancellationToken);
         return Ok(result);
     }
 
@@ -106,15 +106,17 @@ public class SerializationController : ControllerBase
     /// </summary>
     /// <param name="serialId">Serial number id</param>
     /// <param name="moduleSize">Size of one module in pixels (default 6, clamped to 1-20)</param>
+    /// <param name="cancellationToken">Cancelled when the client disconnects</param>
     [HttpGet("{serialId:guid}/datamatrix")]
     [Produces("image/svg+xml")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "image/svg+xml")]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDataMatrix(
-        Guid serialId, [FromQuery] int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize)
+        Guid serialId, [FromQuery] int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize,
+        CancellationToken cancellationToken = default)
     {
         moduleSize = Math.Clamp(moduleSize, GS1DataMatrixGenerator.MinModuleSize, GS1DataMatrixGenerator.MaxModuleSize);
-        var svg = await _dataMatrixService.GetSvgAsync(serialId, moduleSize);
+        var svg = await _dataMatrixService.GetSvgAsync(serialId, moduleSize, cancellationToken);
         if (svg == null)
             throw new NotFoundException(SerialNotFound);
 
@@ -126,13 +128,14 @@ public class SerializationController : ControllerBase
     /// Rendered with Labelary during development; not printed on a physical Zebra printer.
     /// </summary>
     /// <param name="serialId">Serial number id</param>
+    /// <param name="cancellationToken">Cancelled when the client disconnects</param>
     [HttpGet("{serialId:guid}/label.zpl")]
     [Produces("text/plain")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetLabelZpl(Guid serialId)
+    public async Task<IActionResult> GetLabelZpl(Guid serialId, CancellationToken cancellationToken)
     {
-        var zpl = await _dataMatrixService.GetZplAsync(serialId);
+        var zpl = await _dataMatrixService.GetZplAsync(serialId, cancellationToken);
         if (zpl == null)
             throw new NotFoundException(SerialNotFound);
 

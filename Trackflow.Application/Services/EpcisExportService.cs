@@ -38,19 +38,19 @@ public class EpcisExportService
     }
 
     /// <returns>The document, or null when the work order does not exist or is deleted.</returns>
-    public async Task<EpcisDocument?> GetDocumentAsync(Guid workOrderId)
+    public async Task<EpcisDocument?> GetDocumentAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
             .AsNoTracking()
             .Include(w => w.Product)
                 .ThenInclude(p => p.Customer)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+            .FirstOrDefaultAsync(w => w.Id == workOrderId, cancellationToken);
 
         if (workOrder == null)
             return null;
 
-        var serials = await _context.SerialNumbers.AsNoTracking().Where(s => s.WorkOrderId == workOrderId).ToListAsync();
-        var units = await _context.PackingUnits.AsNoTracking().Where(p => p.WorkOrderId == workOrderId).ToListAsync();
+        var serials = await _context.SerialNumbers.AsNoTracking().Where(s => s.WorkOrderId == workOrderId).ToListAsync(cancellationToken);
+        var units = await _context.PackingUnits.AsNoTracking().Where(p => p.WorkOrderId == workOrderId).ToListAsync(cancellationToken);
 
         var gtin = workOrder.Product.GTIN;
         var location = GS1DigitalLink.Sgln(workOrder.Product.Customer.GLN);

@@ -22,9 +22,9 @@ public class PLCController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PLCStatus>> Start(Guid workOrderId)
+    public async Task<ActionResult<PLCStatus>> Start(Guid workOrderId, CancellationToken cancellationToken)
     {
-        var result = await _plcService.StartProductionAsync(workOrderId);
+        var result = await _plcService.StartProductionAsync(workOrderId, cancellationToken);
         return Ok(result);
     }
 
@@ -34,9 +34,9 @@ public class PLCController : ControllerBase
     [HttpPost("{workOrderId:guid}/stop")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<PLCStatus>> Stop(Guid workOrderId)
+    public async Task<ActionResult<PLCStatus>> Stop(Guid workOrderId, CancellationToken cancellationToken)
     {
-        var result = await _plcService.StopProductionAsync(workOrderId);
+        var result = await _plcService.StopProductionAsync(workOrderId, cancellationToken);
         return Ok(result);
     }
 
@@ -46,9 +46,9 @@ public class PLCController : ControllerBase
     [HttpGet("{workOrderId:guid}/status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<PLCStatus>> GetStatus(Guid workOrderId)
+    public async Task<ActionResult<PLCStatus>> GetStatus(Guid workOrderId, CancellationToken cancellationToken)
     {
-        var result = await _plcService.GetStatusAsync(workOrderId);
+        var result = await _plcService.GetStatusAsync(workOrderId, cancellationToken);
         return Ok(result);
     }
 
@@ -58,9 +58,9 @@ public class PLCController : ControllerBase
     [HttpPost("pallet/{palletId:guid}/complete")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<bool>> PalletComplete(Guid palletId)
+    public async Task<ActionResult<bool>> PalletComplete(Guid palletId, CancellationToken cancellationToken)
     {
-        var result = await _plcService.PalletCompleteSignalAsync(palletId);
+        var result = await _plcService.PalletCompleteSignalAsync(palletId, cancellationToken);
         return Ok(result);
     }
 }

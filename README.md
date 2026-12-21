@@ -300,7 +300,7 @@ Every error response is RFC 7807 `application/problem+json` with `status`, `titl
 | `409` | The request is valid but conflicts with the current state | duplicate GLN or GTIN, deleting a customer that has products or a product that has work orders, changing the GTIN of a product that has work orders, starting production on a completed or cancelled work order, serials or boxes that are not eligible or already packed, a serial range that is taken, a concurrency conflict that ran out of retries |
 | `413`, `429`, `503` | Body too large, rate limit, database busy | see Live demo and Limitations |
 
-Unmatched routes, ids that are not GUIDs and `405` answer the same shape. A `500` carries no exception message. Creating a box or a pallet answers `201` (without a `Location` header: there is no endpoint that returns a single packing unit); the other create endpoints answer `201` with a `Location`.
+Unmatched routes, ids that are not GUIDs and `405` answer the same shape. A `500` carries no exception message. A request that the client abandons (the connection is closed before the answer is sent) is cancelled all the way down to the database: nothing of a cancelled write is stored, the server records it as status `499` and logs one Information line, not an error (whatever exception type the database driver raised for the cancelled command). Creating a box or a pallet answers `201` (without a `Location` header: there is no endpoint that returns a single packing unit); the other create endpoints answer `201` with a `Location`.
 
 ## Limitations
 

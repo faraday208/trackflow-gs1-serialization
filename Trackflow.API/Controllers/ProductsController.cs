@@ -18,18 +18,18 @@ public class ProductsController : ControllerBase
 
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<ProductDto>>> GetAll()
+    public async Task<ActionResult<List<ProductDto>>> GetAll(CancellationToken cancellationToken)
     {
-        var products = await _productService.GetAllAsync();
+        var products = await _productService.GetAllAsync(cancellationToken);
         return Ok(products);
     }
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ProductDto>> GetById(Guid id)
+    public async Task<ActionResult<ProductDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var product = await _productService.GetByIdAsync(id)
+        var product = await _productService.GetByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException("Product not found");
 
         return Ok(product);
@@ -38,9 +38,9 @@ public class ProductsController : ControllerBase
     [HttpGet("customer/{customerId:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<List<ProductDto>>> GetByCustomerId(Guid customerId)
+    public async Task<ActionResult<List<ProductDto>>> GetByCustomerId(Guid customerId, CancellationToken cancellationToken)
     {
-        var products = await _productService.GetByCustomerIdAsync(customerId);
+        var products = await _productService.GetByCustomerIdAsync(customerId, cancellationToken);
         return Ok(products);
     }
 
@@ -48,9 +48,9 @@ public class ProductsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ProductDto>> Create(CreateProductDto dto)
+    public async Task<ActionResult<ProductDto>> Create(CreateProductDto dto, CancellationToken cancellationToken)
     {
-        var product = await _productService.CreateAsync(dto);
+        var product = await _productService.CreateAsync(dto, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = product.Id }, product);
     }
 
@@ -59,9 +59,9 @@ public class ProductsController : ControllerBase
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ProductDto>> Update(Guid id, UpdateProductDto dto)
+    public async Task<ActionResult<ProductDto>> Update(Guid id, UpdateProductDto dto, CancellationToken cancellationToken)
     {
-        var product = await _productService.UpdateAsync(id, dto)
+        var product = await _productService.UpdateAsync(id, dto, cancellationToken)
             ?? throw new NotFoundException("Product not found");
 
         return Ok(product);
@@ -71,9 +71,9 @@ public class ProductsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
-        if (!await _productService.DeleteAsync(id))
+        if (!await _productService.DeleteAsync(id, cancellationToken))
             throw new NotFoundException("Product not found");
 
         return NoContent();

@@ -29,10 +29,10 @@ public class PrinterService
     /// <summary>
     /// Prints a single serial number
     /// </summary>
-    public async Task<PrintResult> PrintAsync(Guid serialNumberId, DateTime? printedAt = null)
+    public async Task<PrintResult> PrintAsync(Guid serialNumberId, DateTime? printedAt = null, CancellationToken cancellationToken = default)
     {
         var serial = await _context.SerialNumbers
-            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId, cancellationToken);
 
         if (serial == null)
         {
@@ -58,7 +58,7 @@ public class PrinterService
 
         // Simulation: 50-150ms delay
         var delay = _random.Next(50, 151);
-        await Task.Delay(delay);
+        await Task.Delay(delay, cancellationToken);
 
         // Simulation: 98% success rate
         var isSuccess = _random.NextDouble() < SuccessRate;
@@ -67,7 +67,7 @@ public class PrinterService
         {
             serial.Status = SerialNumberStatus.Printed;
             serial.PrintedAt = printedAt ?? SerialNumber.NowUtcMs();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             _logger.LogInformation("Serial number printed: {Serial} ({Delay}ms)", serial.Serial, delay);
 
@@ -94,11 +94,11 @@ public class PrinterService
     /// <summary>
     /// Prints the serial numbers of a work order in batch
     /// </summary>
-    public async Task<PrintBatchResult> PrintBatchAsync(Guid workOrderId, int? count = null)
+    public async Task<PrintBatchResult> PrintBatchAsync(Guid workOrderId, int? count = null, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
             .Include(w => w.SerialNumbers)
-            .FirstOrDefaultAsync(w => w.Id == workOrderId);
+            .FirstOrDefaultAsync(w => w.Id == workOrderId, cancellationToken);
 
         if (workOrder == null)
             throw new NotFoundException("Work order not found");
@@ -127,7 +127,7 @@ public class PrinterService
 
         foreach (var serial in serialsToPrint)
         {
-            var printResult = await PrintAsync(serial.Id, batchTime);
+            var printResult = await PrintAsync(serial.Id, batchTime, cancellationToken);
             result.Details.Add(printResult);
 
             if (printResult.Success)

@@ -21,13 +21,14 @@ public class PackingUnitsController : ControllerBase
     /// Rendered with Labelary during development; not printed on a physical Zebra printer.
     /// </summary>
     /// <param name="id">Packing unit id (box or pallet, see /api/workorders/{id}/detail)</param>
+    /// <param name="cancellationToken">Cancelled when the client disconnects</param>
     [HttpGet("{id:guid}/label.zpl")]
     [Produces("text/plain")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetLabelZpl(Guid id)
+    public async Task<IActionResult> GetLabelZpl(Guid id, CancellationToken cancellationToken)
     {
-        var zpl = await _aggregationService.GetLabelZplAsync(id);
+        var zpl = await _aggregationService.GetLabelZplAsync(id, cancellationToken);
         if (zpl == null)
             throw new NotFoundException("Packing unit not found");
 

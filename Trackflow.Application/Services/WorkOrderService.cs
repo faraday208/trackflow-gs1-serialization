@@ -25,7 +25,7 @@ public class WorkOrderService
         _limits = limits ?? WorkOrderLimits.None;
     }
 
-    public async Task<List<WorkOrderDto>> GetAllAsync()
+    public async Task<List<WorkOrderDto>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         return await _context.WorkOrders
             .Include(w => w.Product)
@@ -44,10 +44,10 @@ public class WorkOrderService
                 PalletCapacity = w.PalletCapacity,
                 CreatedAt = w.CreatedAt
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<WorkOrderDto?> GetByIdAsync(Guid id)
+    public async Task<WorkOrderDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.WorkOrders
             .Include(w => w.Product)
@@ -66,17 +66,17 @@ public class WorkOrderService
                 PalletCapacity = w.PalletCapacity,
                 CreatedAt = w.CreatedAt
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<WorkOrderDetailDto?> GetDetailAsync(Guid id)
+    public async Task<WorkOrderDetailDto?> GetDetailAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var workOrder = await _context.WorkOrders
             .Include(w => w.Product)
                 .ThenInclude(p => p.Customer)
             .Include(w => w.SerialNumbers)
             .Include(w => w.PackingUnits)
-            .FirstOrDefaultAsync(w => w.Id == id);
+            .FirstOrDefaultAsync(w => w.Id == id, cancellationToken);
 
         if (workOrder == null)
             return null;
@@ -155,7 +155,7 @@ public class WorkOrderService
         };
     }
 
-    public async Task<WorkOrderDto> CreateAsync(CreateWorkOrderDto dto)
+    public async Task<WorkOrderDto> CreateAsync(CreateWorkOrderDto dto, CancellationToken cancellationToken = default)
     {
         if (dto.Quantity <= 0)
             throw new InvalidRequestException("Quantity must be greater than 0");
@@ -180,9 +180,9 @@ public class WorkOrderService
         {
             var product = await _context.Products
                 .Include(p => p.Customer)
-                .FirstAsync(p => p.Id == dto.ProductId);
+                .FirstAsync(p => p.Id == dto.ProductId, cancellationToken);
 
-            await EnforceCapacityAsync(dto.Quantity);
+            await EnforceCapacityAsync(dto.Quantity, cancellationToken);
 
             // A serial number is unique per GTIN, forever: it may already be printed on a physical item, so ranges of
             // deleted work orders (and of deleted product rows that carried the same GTIN) stay reserved. That is why this
@@ -197,7 +197,7 @@ public class WorkOrderService
                             && s.Serial.CompareTo(rangeEnd) <= 0)
                 .GroupBy(_ => 1)
                 .Select(g => new { First = g.Min(s => s.Serial), Last = g.Max(s => s.Serial) })
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(cancellationToken);
             if (taken != null)
             {
                 throw new ConflictException(
@@ -244,7 +244,7 @@ public class WorkOrderService
             }
 
             _context.SerialNumbers.AddRange(serialNumbers);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             return new WorkOrderDto
             {
@@ -260,7 +260,7 @@ public class WorkOrderService
                 PalletCapacity = workOrder.PalletCapacity,
                 CreatedAt = workOrder.CreatedAt
             };
-        }, onParentMissing: () => throw new InvalidRequestException("Product not found"));
+        }, onParentMissing: () => throw new InvalidRequestException("Product not found"), cancellationToken: cancellationToken);
     }
 
     /// <summary>
@@ -269,35 +269,35 @@ public class WorkOrderService
     /// the check is exact; on SQL Server two work orders for different products can pass it at the same moment, so
     /// the limit may be exceeded by the number of simultaneous requests (it is a guard rail, not an invariant).
     /// </summary>
-    private async Task EnforceCapacityAsync(int quantity)
+    private async Task EnforceCapacityAsync(int quantity, CancellationToken cancellationToken)
     {
-        if (_limits.MaxLiveWorkOrders is { } maxLive && await _context.WorkOrders.CountAsync() >= maxLive)
+        if (_limits.MaxLiveWorkOrders is { } maxLive && await _context.WorkOrders.CountAsync(cancellationToken) >= maxLive)
             throw new ConflictException(
                 $"The limit of {maxLive} work orders is reached. Delete a work order before creating another.");
 
         // Soft-deleted serials still occupy storage (and stay reserved), so they are counted too
         if (_limits.MaxStoredSerialNumbers is { } maxStored
-            && await _context.SerialNumbers.IgnoreQueryFilters().CountAsync() + (long)quantity > maxStored)
+            && await _context.SerialNumbers.IgnoreQueryFilters().CountAsync(cancellationToken) + (long)quantity > maxStored)
             throw new ConflictException(
                 $"The storage limit of {maxStored} serial numbers (deleted work orders included) would be exceeded. " +
                 "Create a smaller work order; the demo data is reset daily.");
     }
 
-    public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status)
+    public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status, CancellationToken cancellationToken = default)
     {
         if (!Enum.IsDefined(status))
             throw new InvalidRequestException($"Invalid work order status: {(int)status}");
 
-        var workOrder = await _context.WorkOrders.FirstOrDefaultAsync(e => e.Id == id);
+        var workOrder = await _context.WorkOrders.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
         if (workOrder == null)
             return false;
 
         workOrder.Status = status;
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
         return true;
     }
 
-    public async Task<bool> DeleteAsync(Guid id)
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Aggregation, box/pallet creation and reset lock the same work order row, so no packing unit can be added
         // after the children were loaded here and be left alive under the deleted work order
@@ -306,19 +306,19 @@ public class WorkOrderService
             var workOrder = await _context.WorkOrders
                 .Include(w => w.SerialNumbers)
                 .Include(w => w.PackingUnits)
-                .FirstAsync(w => w.Id == id);
+                .FirstAsync(w => w.Id == id, cancellationToken);
 
             foreach (var serial in workOrder.SerialNumbers)
                 serial.MarkDeleted();
             foreach (var unit in workOrder.PackingUnits)
                 unit.MarkDeleted();
             workOrder.MarkDeleted();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
             return true;
-        }, onParentMissing: () => false);
+        }, onParentMissing: () => false, cancellationToken: cancellationToken);
     }
 
-    public async Task<bool> ResetWorkOrderAsync(Guid id)
+    public async Task<bool> ResetWorkOrderAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Same lock as aggregation and delete: the packing units of a work order change one operation at a time
         return await _context.WithParentLockAsync<WorkOrder, bool>(id, async () =>
@@ -326,7 +326,7 @@ public class WorkOrderService
             var workOrder = await _context.WorkOrders
                 .Include(w => w.SerialNumbers)
                 .Include(w => w.PackingUnits)
-                .FirstAsync(w => w.Id == id);
+                .FirstAsync(w => w.Id == id, cancellationToken);
 
             // Set all serials back to Generated, remove their packing unit links and forget the print and inspection times
             foreach (var serial in workOrder.SerialNumbers)
@@ -339,8 +339,8 @@ public class WorkOrderService
             // Set the work order status to Created
             workOrder.Status = WorkOrderStatus.Created;
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
             return true;
-        }, onParentMissing: () => false);
+        }, onParentMissing: () => false, cancellationToken: cancellationToken);
     }
 }

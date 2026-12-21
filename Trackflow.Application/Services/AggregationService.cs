@@ -23,7 +23,7 @@ public class AggregationService
     /// - First splits the serial numbers into boxes
     /// - Then splits the boxes into pallets
     /// </summary>
-    public async Task<AggregationResultDto> AggregateWorkOrderAsync(Guid workOrderId)
+    public async Task<AggregationResultDto> AggregateWorkOrderAsync(Guid workOrderId, CancellationToken cancellationToken = default)
     {
         // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
         return await _context.WithParentLockAsync<WorkOrder, AggregationResultDto>(workOrderId, async () =>
@@ -33,7 +33,7 @@ public class AggregationService
                     .ThenInclude(p => p.Customer)
                 .Include(w => w.SerialNumbers)
                 .Include(w => w.PackingUnits)
-                .FirstAsync(w => w.Id == workOrderId);
+                .FirstAsync(w => w.Id == workOrderId, cancellationToken);
 
             // Validate everything before touching existing data, so a rejected call destroys nothing
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
@@ -52,13 +52,13 @@ public class AggregationService
                 serial.ResetToGenerated(); // Revert from Aggregated to Generated (the workflow starts over)
             foreach (var unit in workOrder.PackingUnits)
                 unit.MarkDeleted();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             var boxCount = (int)Math.Ceiling((double)availableSerials.Count / workOrder.BoxCapacity);
             var palletCount = (int)Math.Ceiling((double)boxCount / workOrder.PalletCapacity);
 
             // One block for the whole run: every box and pallet of this call gets a reference from it
-            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, boxCount + palletCount));
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, boxCount + palletCount, cancellationToken));
 
             var boxes = new List<PackingUnit>();
             var pallets = new List<PackingUnit>();
@@ -118,7 +118,7 @@ public class AggregationService
             // Update the work order status
             workOrder.Status = WorkOrderStatus.Completed;
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             return new AggregationResultDto
             {
@@ -129,13 +129,13 @@ public class AggregationService
                 BoxCapacity = workOrder.BoxCapacity,
                 PalletCapacity = workOrder.PalletCapacity
             };
-        }, onParentMissing: () => throw new NotFoundException("Work order not found"));
+        }, onParentMissing: () => throw new NotFoundException("Work order not found"), cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Adds the given serial numbers to a box (only those in Verified status)
     /// </summary>
-    public async Task<PackingUnitDto> CreateBoxAsync(Guid workOrderId, List<Guid> serialNumberIds)
+    public async Task<PackingUnitDto> CreateBoxAsync(Guid workOrderId, List<Guid> serialNumberIds, CancellationToken cancellationToken = default)
     {
         if (serialNumberIds == null || serialNumberIds.Count == 0)
             throw new InvalidRequestException("A box needs at least one serial number");
@@ -148,7 +148,7 @@ public class AggregationService
             var workOrder = await _context.WorkOrders
                 .Include(w => w.Product)
                     .ThenInclude(p => p.Customer)
-                .FirstAsync(w => w.Id == workOrderId);
+                .FirstAsync(w => w.Id == workOrderId, cancellationToken);
 
             // Take only serials that are Verified and not yet aggregated
             var serials = await _context.SerialNumbers
@@ -156,13 +156,13 @@ public class AggregationService
                            s.WorkOrderId == workOrderId &&
                            s.PackingUnitId == null &&
                            s.Status == SerialNumberStatus.Verified)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             if (serials.Count != serialNumberIds.Count)
             {
                 // An id that is no serial of this work order is a bad reference (400); a serial that exists but is not
                 // Verified or already sits in a box conflicts with its current state (409)
-                var existing = await _context.SerialNumbers.CountAsync(s => serialNumberIds.Contains(s.Id) && s.WorkOrderId == workOrderId);
+                var existing = await _context.SerialNumbers.CountAsync(s => serialNumberIds.Contains(s.Id) && s.WorkOrderId == workOrderId, cancellationToken);
                 if (existing != serialNumberIds.Count)
                     throw new InvalidRequestException("Some serial numbers do not exist in this work order");
 
@@ -170,7 +170,7 @@ public class AggregationService
             }
 
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1));
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1, cancellationToken));
 
             var box = new PackingUnit
             {
@@ -187,7 +187,7 @@ public class AggregationService
             }
 
             _context.PackingUnits.Add(box);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             return new PackingUnitDto
             {
@@ -196,13 +196,13 @@ public class AggregationService
                 SSCC = box.SSCC,
                 ItemCount = serials.Count
             };
-        }, onParentMissing: () => throw new NotFoundException("Work order not found"));
+        }, onParentMissing: () => throw new NotFoundException("Work order not found"), cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Adds the given boxes to a pallet
     /// </summary>
-    public async Task<PackingUnitDto> CreatePalletAsync(Guid workOrderId, List<Guid> boxIds)
+    public async Task<PackingUnitDto> CreatePalletAsync(Guid workOrderId, List<Guid> boxIds, CancellationToken cancellationToken = default)
     {
         if (boxIds == null || boxIds.Count == 0)
             throw new InvalidRequestException("A pallet needs at least one box");
@@ -215,17 +215,17 @@ public class AggregationService
             var workOrder = await _context.WorkOrders
                 .Include(w => w.Product)
                     .ThenInclude(p => p.Customer)
-                .FirstAsync(w => w.Id == workOrderId);
+                .FirstAsync(w => w.Id == workOrderId, cancellationToken);
 
             var boxes = await _context.PackingUnits
                 .Where(p => boxIds.Contains(p.Id) && p.WorkOrderId == workOrderId && p.Type == PackingUnitType.Box && p.ParentId == null)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             if (boxes.Count != boxIds.Count)
             {
                 // An id that is no box of this work order is a bad reference (400); a box that already sits on a pallet
                 // conflicts with its current state (409)
-                var existing = await _context.PackingUnits.CountAsync(p => boxIds.Contains(p.Id) && p.WorkOrderId == workOrderId && p.Type == PackingUnitType.Box);
+                var existing = await _context.PackingUnits.CountAsync(p => boxIds.Contains(p.Id) && p.WorkOrderId == workOrderId && p.Type == PackingUnitType.Box, cancellationToken);
                 if (existing != boxIds.Count)
                     throw new InvalidRequestException("Some boxes do not exist in this work order");
 
@@ -233,7 +233,7 @@ public class AggregationService
             }
 
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1));
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1, cancellationToken));
 
             var pallet = new PackingUnit
             {
@@ -249,7 +249,7 @@ public class AggregationService
             }
 
             _context.PackingUnits.Add(pallet);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             return new PackingUnitDto
             {
@@ -258,27 +258,27 @@ public class AggregationService
                 SSCC = pallet.SSCC,
                 ItemCount = boxes.Count
             };
-        }, onParentMissing: () => throw new NotFoundException("Work order not found"));
+        }, onParentMissing: () => throw new NotFoundException("Work order not found"), cancellationToken: cancellationToken);
     }
 
     /// <summary>
     /// Builds the ZPL II logistic label (GS1-128 barcode of the SSCC plus company, product, contents, lot and expiry)
     /// of a box or pallet. Returns null when the packing unit does not exist.
     /// </summary>
-    public async Task<string?> GetLabelZplAsync(Guid packingUnitId)
+    public async Task<string?> GetLabelZplAsync(Guid packingUnitId, CancellationToken cancellationToken = default)
     {
         var unit = await _context.PackingUnits
             .Include(p => p.WorkOrder)
                 .ThenInclude(w => w.Product)
                     .ThenInclude(pr => pr.Customer)
-            .FirstOrDefaultAsync(p => p.Id == packingUnitId);
+            .FirstOrDefaultAsync(p => p.Id == packingUnitId, cancellationToken);
 
         if (unit == null)
             return null;
 
         var contentCount = unit.Type == PackingUnitType.Pallet
-            ? await _context.PackingUnits.CountAsync(p => p.ParentId == unit.Id)
-            : await _context.SerialNumbers.CountAsync(s => s.PackingUnitId == unit.Id);
+            ? await _context.PackingUnits.CountAsync(p => p.ParentId == unit.Id, cancellationToken)
+            : await _context.SerialNumbers.CountAsync(s => s.PackingUnitId == unit.Id, cancellationToken);
 
         return ZplSsccLabelGenerator.Generate(
             unit.SSCC,
@@ -314,7 +314,7 @@ public class AggregationService
     /// Must run inside the caller's transaction (all callers hold the work order lock, which provides one).
     /// </summary>
     /// <exception cref="ConflictException">The serial reference space of the prefix cannot hold <paramref name="count"/> more references.</exception>
-    private async Task<int> ReserveSerialReferencesAsync(string companyPrefix, int count)
+    private async Task<int> ReserveSerialReferencesAsync(string companyPrefix, int count, CancellationToken cancellationToken)
     {
         if (_context.Database.CurrentTransaction == null)
             throw new InvalidOperationException("SSCC references must be reserved inside the transaction that stores them");
@@ -325,7 +325,7 @@ public class AggregationService
             // The capacity check is part of the UPDATE, so no block can ever run past the last reference
             var reserved = await _context.SsccCounters
                 .Where(c => c.CompanyPrefix == companyPrefix && c.NextReference + count <= firstBeyondCapacity)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.NextReference, c => c.NextReference + count));
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.NextReference, c => c.NextReference + count), cancellationToken);
 
             if (reserved == 1)
             {
@@ -333,18 +333,18 @@ public class AggregationService
                 var next = await _context.SsccCounters
                     .Where(c => c.CompanyPrefix == companyPrefix)
                     .Select(c => c.NextReference)
-                    .SingleAsync();
+                    .SingleAsync(cancellationToken);
                 return (int)(next - count);
             }
 
             var current = await _context.SsccCounters
                 .Where(c => c.CompanyPrefix == companyPrefix)
                 .Select(c => (long?)c.NextReference)
-                .SingleOrDefaultAsync();
+                .SingleOrDefaultAsync(cancellationToken);
 
             if (current == null)
             {
-                await CreateCounterAsync(companyPrefix);
+                await CreateCounterAsync(companyPrefix, cancellationToken);
                 continue;
             }
 
@@ -362,19 +362,19 @@ public class AggregationService
     /// covers prefixes that have never been used. If a concurrent request creates the row first, the primary key
     /// rejects this insert and the caller simply reserves from that row.
     /// </summary>
-    private async Task CreateCounterAsync(string companyPrefix)
+    private async Task CreateCounterAsync(string companyPrefix, CancellationToken cancellationToken)
     {
         var ssccStart = "0" + companyPrefix; // extension digit "0" is what SSCCGenerator uses
         var highest = await _context.PackingUnits
             .IgnoreQueryFilters()
             .Where(p => p.SSCC.StartsWith(ssccStart))
-            .MaxAsync(p => p.SSCC);
+            .MaxAsync(p => p.SSCC, cancellationToken);
         var first = highest == null ? 1L : long.Parse(highest.Substring(ssccStart.Length, 9)) + 1;
 
         try
         {
             await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"INSERT INTO SsccCounters (CompanyPrefix, NextReference) VALUES ({companyPrefix}, {first})");
+                $"INSERT INTO SsccCounters (CompanyPrefix, NextReference) VALUES ({companyPrefix}, {first})", cancellationToken);
         }
         catch (Exception ex) when (_context.IsUniqueViolation<SsccCounter>(ex, nameof(SsccCounter.CompanyPrefix)))
         {

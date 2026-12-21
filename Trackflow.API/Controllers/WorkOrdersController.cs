@@ -26,18 +26,18 @@ public class WorkOrdersController : ControllerBase
 
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<WorkOrderDto>>> GetAll()
+    public async Task<ActionResult<List<WorkOrderDto>>> GetAll(CancellationToken cancellationToken)
     {
-        var workOrders = await _workOrderService.GetAllAsync();
+        var workOrders = await _workOrderService.GetAllAsync(cancellationToken);
         return Ok(workOrders);
     }
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<WorkOrderDto>> GetById(Guid id)
+    public async Task<ActionResult<WorkOrderDto>> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var workOrder = await _workOrderService.GetByIdAsync(id)
+        var workOrder = await _workOrderService.GetByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException(WorkOrderNotFound);
 
         return Ok(workOrder);
@@ -46,9 +46,9 @@ public class WorkOrdersController : ControllerBase
     [HttpGet("{id:guid}/detail")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<WorkOrderDetailDto>> GetDetail(Guid id)
+    public async Task<ActionResult<WorkOrderDetailDto>> GetDetail(Guid id, CancellationToken cancellationToken)
     {
-        var detail = await _workOrderService.GetDetailAsync(id)
+        var detail = await _workOrderService.GetDetailAsync(id, cancellationToken)
             ?? throw new NotFoundException(WorkOrderNotFound);
 
         return Ok(detail);
@@ -62,9 +62,9 @@ public class WorkOrdersController : ControllerBase
     [Produces(EpcisJson.MediaType)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetEpcis(Guid id)
+    public async Task<IActionResult> GetEpcis(Guid id, CancellationToken cancellationToken)
     {
-        var document = await _epcisExportService.GetDocumentAsync(id)
+        var document = await _epcisExportService.GetDocumentAsync(id, cancellationToken)
             ?? throw new NotFoundException(WorkOrderNotFound);
 
         // Serialized here so the property names and media type do not depend on the MVC formatter configuration
@@ -75,9 +75,9 @@ public class WorkOrdersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<WorkOrderDto>> Create(CreateWorkOrderDto dto)
+    public async Task<ActionResult<WorkOrderDto>> Create(CreateWorkOrderDto dto, CancellationToken cancellationToken)
     {
-        var workOrder = await _workOrderService.CreateAsync(dto);
+        var workOrder = await _workOrderService.CreateAsync(dto, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = workOrder.Id }, workOrder);
     }
 
@@ -85,9 +85,9 @@ public class WorkOrdersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] WorkOrderStatus status)
+    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] WorkOrderStatus status, CancellationToken cancellationToken)
     {
-        if (!await _workOrderService.UpdateStatusAsync(id, status))
+        if (!await _workOrderService.UpdateStatusAsync(id, status, cancellationToken))
             throw new NotFoundException(WorkOrderNotFound);
 
         return NoContent();
@@ -97,9 +97,9 @@ public class WorkOrdersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<AggregationResultDto>> Aggregate(Guid id)
+    public async Task<ActionResult<AggregationResultDto>> Aggregate(Guid id, CancellationToken cancellationToken)
     {
-        var result = await _aggregationService.AggregateWorkOrderAsync(id);
+        var result = await _aggregationService.AggregateWorkOrderAsync(id, cancellationToken);
         return Ok(result);
     }
 
@@ -108,9 +108,9 @@ public class WorkOrdersController : ControllerBase
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PackingUnitDto>> CreateBox(Guid id, [FromBody] List<Guid> serialNumberIds)
+    public async Task<ActionResult<PackingUnitDto>> CreateBox(Guid id, [FromBody] List<Guid> serialNumberIds, CancellationToken cancellationToken)
     {
-        var box = await _aggregationService.CreateBoxAsync(id, serialNumberIds);
+        var box = await _aggregationService.CreateBoxAsync(id, serialNumberIds, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, box); // no GET endpoint for a single packing unit, hence no Location header
     }
 
@@ -119,18 +119,18 @@ public class WorkOrdersController : ControllerBase
     [ProblemResponse(StatusCodes.Status400BadRequest)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
     [ProblemResponse(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PackingUnitDto>> CreatePallet(Guid id, [FromBody] List<Guid> boxIds)
+    public async Task<ActionResult<PackingUnitDto>> CreatePallet(Guid id, [FromBody] List<Guid> boxIds, CancellationToken cancellationToken)
     {
-        var pallet = await _aggregationService.CreatePalletAsync(id, boxIds);
+        var pallet = await _aggregationService.CreatePalletAsync(id, boxIds, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, pallet);
     }
 
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
-        if (!await _workOrderService.DeleteAsync(id))
+        if (!await _workOrderService.DeleteAsync(id, cancellationToken))
             throw new NotFoundException(WorkOrderNotFound);
 
         return NoContent();
@@ -139,9 +139,9 @@ public class WorkOrdersController : ControllerBase
     [HttpPost("{id:guid}/reset")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Reset(Guid id)
+    public async Task<IActionResult> Reset(Guid id, CancellationToken cancellationToken)
     {
-        if (!await _workOrderService.ResetWorkOrderAsync(id))
+        if (!await _workOrderService.ResetWorkOrderAsync(id, cancellationToken))
             throw new NotFoundException(WorkOrderNotFound);
 
         return NoContent();

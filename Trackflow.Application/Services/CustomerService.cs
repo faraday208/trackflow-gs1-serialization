@@ -20,7 +20,7 @@ public class CustomerService
         _gs1Service = gs1Service;
     }
 
-    public async Task<List<CustomerDto>> GetAllAsync()
+    public async Task<List<CustomerDto>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         return await _context.Customers
             .OrderBy(c => c.CompanyName)
@@ -32,10 +32,10 @@ public class CustomerService
                 Description = c.Description,
                 CreatedAt = c.CreatedAt
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<CustomerDto?> GetByIdAsync(Guid id)
+    public async Task<CustomerDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Customers
             .Where(c => c.Id == id)
@@ -47,12 +47,12 @@ public class CustomerService
                 Description = c.Description,
                 CreatedAt = c.CreatedAt
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<CustomerDto> CreateAsync(CreateCustomerDto dto)
+    public async Task<CustomerDto> CreateAsync(CreateCustomerDto dto, CancellationToken cancellationToken = default)
     {
-        await ValidateGlnAsync(dto.GLN, excludeCustomerId: null);
+        await ValidateGlnAsync(dto.GLN, excludeCustomerId: null, cancellationToken);
 
         var customer = new Customer
         {
@@ -63,7 +63,7 @@ public class CustomerService
         };
 
         _context.Customers.Add(customer);
-        await SaveAsync();
+        await SaveAsync(cancellationToken);
 
         return new CustomerDto
         {
@@ -75,35 +75,35 @@ public class CustomerService
         };
     }
 
-    public async Task<bool> DeleteAsync(Guid id)
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Product creation and moves lock the same customer row, so no product can appear between the check and the delete
         return await _context.WithParentLockAsync<Customer, bool>(id, async () =>
         {
-            var customer = await _context.Customers.FirstAsync(e => e.Id == id);
+            var customer = await _context.Customers.FirstAsync(e => e.Id == id, cancellationToken);
 
-            if (await _context.Products.AnyAsync(p => p.CustomerId == id))
+            if (await _context.Products.AnyAsync(p => p.CustomerId == id, cancellationToken))
                 throw new ConflictException("Customer has products and cannot be deleted");
 
             customer.MarkDeleted();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
             return true;
-        }, onParentMissing: () => false);
+        }, onParentMissing: () => false, cancellationToken: cancellationToken);
     }
 
-    public async Task<CustomerDto?> UpdateAsync(Guid id, UpdateCustomerDto dto)
+    public async Task<CustomerDto?> UpdateAsync(Guid id, UpdateCustomerDto dto, CancellationToken cancellationToken = default)
     {
-        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == id);
+        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
         if (customer == null)
             return null;
 
-        await ValidateGlnAsync(dto.GLN, excludeCustomerId: id);
+        await ValidateGlnAsync(dto.GLN, excludeCustomerId: id, cancellationToken);
 
         customer.CompanyName = dto.CompanyName;
         customer.GLN = dto.GLN;
         customer.Description = dto.Description;
 
-        await SaveAsync();
+        await SaveAsync(cancellationToken);
 
         return new CustomerDto
         {
@@ -115,12 +115,12 @@ public class CustomerService
         };
     }
 
-    private async Task ValidateGlnAsync(string gln, Guid? excludeCustomerId)
+    private async Task ValidateGlnAsync(string gln, Guid? excludeCustomerId, CancellationToken cancellationToken)
     {
         if (!_gs1Service.ValidateGLN(gln))
             throw new InvalidRequestException("GLN is invalid: it must be 13 digits with a valid GS1 check digit");
 
-        var exists = await _context.Customers.AnyAsync(c => c.GLN == gln && c.Id != excludeCustomerId);
+        var exists = await _context.Customers.AnyAsync(c => c.GLN == gln && c.Id != excludeCustomerId, cancellationToken);
         if (exists)
             throw new ConflictException(DuplicateGlnMessage);
     }
@@ -129,11 +129,11 @@ public class CustomerService
     /// The GLN check above can be stale when two requests carry the same GLN; the unique index then rejects the
     /// later write, which is answered like the sequential duplicate (409) instead of failing with 500.
     /// </summary>
-    private async Task SaveAsync()
+    private async Task SaveAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException ex) when (_context.IsUniqueViolation<Customer>(ex, nameof(Customer.GLN)))
         {

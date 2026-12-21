@@ -21,9 +21,9 @@ public class HealthController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> GetHealth()
+    public async Task<IActionResult> GetHealth(CancellationToken cancellationToken)
     {
-        var report = await _healthCheckService.CheckHealthAsync();
+        var report = await _healthCheckService.CheckHealthAsync(cancellationToken);
         var dto = MapToDto(report);
 
         return report.Status == HealthStatus.Healthy
@@ -37,10 +37,11 @@ public class HealthController : ControllerBase
     [HttpGet("ready")]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> GetReadiness()
+    public async Task<IActionResult> GetReadiness(CancellationToken cancellationToken)
     {
         var report = await _healthCheckService.CheckHealthAsync(
-            predicate: check => check.Tags.Contains("ready"));
+            predicate: check => check.Tags.Contains("ready"),
+            cancellationToken: cancellationToken);
 
         var dto = MapToDto(report);
 
@@ -54,10 +55,11 @@ public class HealthController : ControllerBase
     /// </summary>
     [HttpGet("live")]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetLiveness()
+    public async Task<IActionResult> GetLiveness(CancellationToken cancellationToken)
     {
         var report = await _healthCheckService.CheckHealthAsync(
-            predicate: check => check.Tags.Contains("api"));
+            predicate: check => check.Tags.Contains("api"),
+            cancellationToken: cancellationToken);
 
         return Ok(MapToDto(report));
     }
@@ -68,10 +70,11 @@ public class HealthController : ControllerBase
     [HttpGet("database")]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(HealthReportDto), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> GetDatabaseHealth()
+    public async Task<IActionResult> GetDatabaseHealth(CancellationToken cancellationToken)
     {
         var report = await _healthCheckService.CheckHealthAsync(
-            predicate: check => check.Tags.Contains("db"));
+            predicate: check => check.Tags.Contains("db"),
+            cancellationToken: cancellationToken);
 
         var dto = MapToDto(report);
 

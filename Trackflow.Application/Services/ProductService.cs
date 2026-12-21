@@ -20,7 +20,7 @@ public class ProductService
         _gs1Service = gs1Service;
     }
 
-    public async Task<List<ProductDto>> GetAllAsync()
+    public async Task<List<ProductDto>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         return await _context.Products
             .Include(p => p.Customer)
@@ -34,10 +34,10 @@ public class ProductService
                 Name = p.Name,
                 CreatedAt = p.CreatedAt
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<ProductDto?> GetByIdAsync(Guid id)
+    public async Task<ProductDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Products
             .Include(p => p.Customer)
@@ -51,13 +51,13 @@ public class ProductService
                 Name = p.Name,
                 CreatedAt = p.CreatedAt
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<List<ProductDto>> GetByCustomerIdAsync(Guid customerId)
+    public async Task<List<ProductDto>> GetByCustomerIdAsync(Guid customerId, CancellationToken cancellationToken = default)
     {
         // The customer is addressed by the route: an unknown (or soft-deleted) one is a 404, not an empty list
-        if (!await _context.Customers.AnyAsync(c => c.Id == customerId))
+        if (!await _context.Customers.AnyAsync(c => c.Id == customerId, cancellationToken))
             throw new NotFoundException("Customer not found");
 
         return await _context.Products
@@ -73,10 +73,10 @@ public class ProductService
                 Name = p.Name,
                 CreatedAt = p.CreatedAt
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<ProductDto> CreateAsync(CreateProductDto dto)
+    public async Task<ProductDto> CreateAsync(CreateProductDto dto, CancellationToken cancellationToken = default)
     {
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
             throw new InvalidRequestException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
@@ -84,11 +84,11 @@ public class ProductService
         // The customer row stays locked until the product is saved, so a concurrent customer delete cannot slip in
         return await _context.WithParentLockAsync<Customer, ProductDto>(dto.CustomerId, async () =>
         {
-            var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId);
+            var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId, cancellationToken);
 
             // Store the 14-digit form so a GTIN-13 and its zero-padded GTIN-14 cannot both exist
             var gtin = dto.GTIN.PadLeft(14, '0');
-            await EnsureGtinNotUsedAsync(gtin, excludeProductId: null);
+            await EnsureGtinNotUsedAsync(gtin, excludeProductId: null, cancellationToken);
 
             var product = new Product
             {
@@ -99,7 +99,7 @@ public class ProductService
             };
 
             _context.Products.Add(product);
-            await SaveAsync();
+            await SaveAsync(cancellationToken);
 
             return new ProductDto
             {
@@ -110,16 +110,16 @@ public class ProductService
                 Name = product.Name,
                 CreatedAt = product.CreatedAt
             };
-        }, onParentMissing: () => throw new InvalidRequestException("Customer not found"));
+        }, onParentMissing: () => throw new InvalidRequestException("Customer not found"), cancellationToken: cancellationToken);
     }
 
-    public async Task<ProductDto?> UpdateAsync(Guid id, UpdateProductDto dto)
+    public async Task<ProductDto?> UpdateAsync(Guid id, UpdateProductDto dto, CancellationToken cancellationToken = default)
     {
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
             throw new InvalidRequestException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
         // Unknown product is answered first (404), before the target customer is looked at
-        if (!await _context.Products.AnyAsync(e => e.Id == id))
+        if (!await _context.Products.AnyAsync(e => e.Id == id, cancellationToken))
             return null;
 
         // Moving a product under a customer counts as adding a child: lock the target customer.
@@ -130,17 +130,17 @@ public class ProductService
             // Work order creation locks the same product row, so none can appear between the GTIN check and the write
             _context.WithParentLockAsync<Product, ProductDto?>(id, async () =>
             {
-                var product = await _context.Products.FirstAsync(e => e.Id == id);
-                var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId);
+                var product = await _context.Products.FirstAsync(e => e.Id == id, cancellationToken);
+                var customer = await _context.Customers.FirstAsync(e => e.Id == dto.CustomerId, cancellationToken);
 
                 var gtin = dto.GTIN.PadLeft(14, '0');
                 if (gtin != product.GTIN)
                 {
-                    await EnsureGtinNotUsedAsync(gtin, excludeProductId: id);
+                    await EnsureGtinNotUsedAsync(gtin, excludeProductId: id, cancellationToken);
 
                     // Serials (and their stored barcodes) were issued under the old GTIN and stay reserved for it,
                     // also those of deleted work orders, so the GTIN is fixed once any work order has existed
-                    if (await _context.WorkOrders.IgnoreQueryFilters().AnyAsync(w => w.ProductId == id))
+                    if (await _context.WorkOrders.IgnoreQueryFilters().AnyAsync(w => w.ProductId == id, cancellationToken))
                         throw new ConflictException("The GTIN of a product that has had work orders cannot be changed");
                 }
 
@@ -148,7 +148,7 @@ public class ProductService
                 product.GTIN = gtin;
                 product.Name = dto.Name;
 
-                await SaveAsync();
+                await SaveAsync(cancellationToken);
 
                 return new ProductDto
                 {
@@ -159,29 +159,29 @@ public class ProductService
                     Name = product.Name,
                     CreatedAt = product.CreatedAt
                 };
-            }, onParentMissing: () => null),
-            onParentMissing: () => throw new InvalidRequestException("Customer not found"));
+            }, onParentMissing: () => null, cancellationToken: cancellationToken),
+            onParentMissing: () => throw new InvalidRequestException("Customer not found"), cancellationToken: cancellationToken);
     }
 
-    public async Task<bool> DeleteAsync(Guid id)
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Work order creation locks the same product row, so none can appear between the check and the delete
         return await _context.WithParentLockAsync<Product, bool>(id, async () =>
         {
-            var product = await _context.Products.FirstAsync(e => e.Id == id);
+            var product = await _context.Products.FirstAsync(e => e.Id == id, cancellationToken);
 
-            if (await _context.WorkOrders.AnyAsync(w => w.ProductId == id))
+            if (await _context.WorkOrders.AnyAsync(w => w.ProductId == id, cancellationToken))
                 throw new ConflictException("Product has work orders and cannot be deleted");
 
             product.MarkDeleted();
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
             return true;
-        }, onParentMissing: () => false);
+        }, onParentMissing: () => false, cancellationToken: cancellationToken);
     }
 
-    private async Task EnsureGtinNotUsedAsync(string gtin, Guid? excludeProductId)
+    private async Task EnsureGtinNotUsedAsync(string gtin, Guid? excludeProductId, CancellationToken cancellationToken)
     {
-        var exists = await _context.Products.AnyAsync(p => p.GTIN == gtin && p.Id != excludeProductId);
+        var exists = await _context.Products.AnyAsync(p => p.GTIN == gtin && p.Id != excludeProductId, cancellationToken);
         if (exists)
             throw new ConflictException(DuplicateGtinMessage);
     }
@@ -191,11 +191,11 @@ public class ProductService
     /// different customer locks); the unique index then rejects the later write, which is answered like the sequential
     /// duplicate (409) instead of failing with 500. The exception leaves the parent-lock transaction, which rolls back.
     /// </summary>
-    private async Task SaveAsync()
+    private async Task SaveAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException ex) when (_context.IsUniqueViolation<Product>(ex, nameof(Product.GTIN)))
         {

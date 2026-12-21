@@ -80,14 +80,21 @@ public static class ParentLockExtensions
     /// depend on entities tracked before the call. If the context already has a transaction, the lock joins it:
     /// no retry is possible then, and a deadlock surfaces as <see cref="ConcurrencyConflictException"/>.
     /// </para>
+    /// <para>
+    /// <paramref name="cancellationToken"/> is observed by every database call and by the retry backoff. A cancelled
+    /// operation is never retried: the transaction is rolled back by its disposal, so nothing of the unit of work
+    /// stays behind. (Once the commit itself is in flight the database decides, atomically, whether it took effect.)
+    /// </para>
     /// </summary>
     /// <exception cref="ConcurrencyConflictException">The transaction was a deadlock victim on every attempt.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static async Task<TResult> WithParentLockAsync<TParent, TResult>(
         this AppDbContext context,
         Guid parentId,
         Func<Task<TResult>> work,
         Func<TResult> onParentMissing,
-        ParentLockPolicy? policy = null)
+        ParentLockPolicy? policy = null,
+        CancellationToken cancellationToken = default)
         where TParent : BaseEntity
     {
         policy ??= ParentLockPolicy.Default;
@@ -96,7 +103,7 @@ public static class ParentLockExtensions
         {
             try
             {
-                return await RunLockedAsync<TParent, TResult>(context, parentId, work, onParentMissing);
+                return await RunLockedAsync<TParent, TResult>(context, parentId, work, onParentMissing, cancellationToken);
             }
             catch (Exception ex) when (policy.IsRetryable(ex))
             {
@@ -107,7 +114,7 @@ public static class ParentLockExtensions
         // User transactions must run inside the execution strategy so that enabling retry-on-failure later does not break them.
         var strategy = context.Database.CreateExecutionStrategy();
         var invocations = 0;
-        return await strategy.ExecuteAsync(async () =>
+        return await strategy.ExecuteAsync(async ct =>
         {
             for (var attempt = 1; ; attempt++)
             {
@@ -120,9 +127,24 @@ public static class ParentLockExtensions
                 {
                     // Beginning the transaction is inside the try: SQLite takes its write lock at BEGIN, so a busy
                     // database fails here, and that has to be retried like a deadlock
-                    await using var transaction = await context.Database.BeginTransactionAsync();
-                    var result = await RunLockedAsync<TParent, TResult>(context, parentId, work, onParentMissing);
-                    await transaction.CommitAsync();
+                    await using var transaction = await context.Database.BeginTransactionAsync(ct);
+
+                    // EF Core wraps every SaveChanges of a user transaction in a savepoint and rolls back to it when the
+                    // save fails. Here any failure rolls back the whole transaction anyway, so the savepoint is never
+                    // needed, and on a cancelled request its rollback fails too and EF logs two errors for the cancellation.
+                    var savepoints = context.Database.AutoSavepointsEnabled;
+                    context.Database.AutoSavepointsEnabled = false;
+                    TResult result;
+                    try
+                    {
+                        result = await RunLockedAsync<TParent, TResult>(context, parentId, work, onParentMissing, ct);
+                    }
+                    finally
+                    {
+                        context.Database.AutoSavepointsEnabled = savepoints;
+                    }
+
+                    await transaction.CommitAsync(ct);
                     return result;
                 }
                 catch (Exception ex) when (policy.IsRetryable(ex))
@@ -133,22 +155,23 @@ public static class ParentLockExtensions
                 if (attempt >= policy.MaxAttempts)
                     throw new ConcurrencyConflictException(ConflictMessage, victim);
 
-                await Task.Delay(policy.Backoff(attempt));
+                await Task.Delay(policy.Backoff(attempt), ct);
             }
-        });
+        }, cancellationToken);
     }
 
     private const string ConflictMessage =
         "The request conflicted with a concurrent change and could not be completed. Please retry.";
 
     private static async Task<TResult> RunLockedAsync<TParent, TResult>(
-        AppDbContext context, Guid parentId, Func<Task<TResult>> work, Func<TResult> onParentMissing)
+        AppDbContext context, Guid parentId, Func<Task<TResult>> work, Func<TResult> onParentMissing,
+        CancellationToken cancellationToken)
         where TParent : BaseEntity
     {
         // The write (not a read) is what takes the exclusive row lock; the soft-delete filter excludes deleted parents.
         var locked = await context.Set<TParent>()
             .Where(e => e.Id == parentId)
-            .ExecuteUpdateAsync(s => s.SetProperty(e => e.UpdatedAt, DateTime.UtcNow));
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.UpdatedAt, DateTime.UtcNow), cancellationToken);
 
         return locked == 0 ? onParentMissing() : await work();
     }

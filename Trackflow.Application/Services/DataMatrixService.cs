@@ -27,9 +27,9 @@ public class DataMatrixService
     /// Builds the GS1 DataMatrix SVG of a serial number from its product GTIN and work order expiry/lot.
     /// Returns null when the serial number does not exist.
     /// </summary>
-    public async Task<string?> GetSvgAsync(Guid serialNumberId, int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize)
+    public async Task<string?> GetSvgAsync(Guid serialNumberId, int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize, CancellationToken cancellationToken = default)
     {
-        var serial = await LoadSerialAsync(serialNumberId);
+        var serial = await LoadSerialAsync(serialNumberId, cancellationToken);
 
         if (serial == null)
             return null;
@@ -47,9 +47,9 @@ public class DataMatrixService
     /// Builds the ZPL II item label (GS1 DataMatrix plus human-readable lines) of a serial number.
     /// Returns null when the serial number does not exist.
     /// </summary>
-    public async Task<string?> GetZplAsync(Guid serialNumberId)
+    public async Task<string?> GetZplAsync(Guid serialNumberId, CancellationToken cancellationToken = default)
     {
-        var serial = await LoadSerialAsync(serialNumberId);
+        var serial = await LoadSerialAsync(serialNumberId, cancellationToken);
 
         if (serial == null)
             return null;
@@ -62,11 +62,11 @@ public class DataMatrixService
             serial.WorkOrder.Product.Name);
     }
 
-    private Task<SerialNumber?> LoadSerialAsync(Guid serialNumberId)
+    private Task<SerialNumber?> LoadSerialAsync(Guid serialNumberId, CancellationToken cancellationToken)
     {
         return _context.SerialNumbers
             .Include(s => s.WorkOrder)
                 .ThenInclude(w => w.Product)
-            .FirstOrDefaultAsync(s => s.Id == serialNumberId);
+            .FirstOrDefaultAsync(s => s.Id == serialNumberId, cancellationToken);
     }
 }

@@ -106,6 +106,7 @@ builder.Services.AddProblemDetails(options =>
         StatusCodes.Status500InternalServerError => "An unexpected error occurred.",
         _ => null // other statuses keep the detail their writer gives them (validation errors get theirs below)
     });
+builder.Services.AddExceptionHandler<RequestAbortedExceptionHandler>(); // the client went away: 499, whatever the provider threw (first, so no other handler answers an abandoned request)
 builder.Services.AddExceptionHandler<ConcurrencyConflictExceptionHandler>();
 builder.Services.AddExceptionHandler<DatabaseBusyExceptionHandler>(); // SQLite "database is locked" -> 503
 
