@@ -8,10 +8,10 @@
         <a class="brand" href="">Trackflow</a>
         <nav aria-label="Sections">
             <ul class="nav">
-                <li><a href="work-orders" aria-current="@(OnWorkOrders ? "page" : null)">Work orders</a></li>
-                <li><span class="nav-disabled" aria-disabled="true">Trace</span></li>
-                <li><span class="nav-disabled" aria-disabled="true">Products</span></li>
-                <li><span class="nav-disabled" aria-disabled="true">Customers</span></li>
+                <li><a href="work-orders" aria-current="@Current("work-orders")">Work orders</a></li>
+                <li><a href="trace" aria-current="@Current("trace")">Trace</a></li>
+                <li><a href="products" aria-current="@Current("products")">Products</a></li>
+                <li><a href="customers" aria-current="@Current("customers")">Customers</a></li>
             </ul>
         </nav>
         <div class="topbar-links">
@@ -24,10 +24,12 @@
 <main id="main" tabindex="-1" @ref="_main">
     @Body
 </main>
+<ShellFooter />
 
 @code {
     private ElementReference _main;
-    private bool OnWorkOrders => Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("work-orders", StringComparison.Ordinal);
+    // A nested address (work-orders/{id}, products/{id}) still marks its section
+    private string? Current(string section) => NavSection.IsCurrent(Navigation.ToBaseRelativePath(Navigation.Uri), section) ? "page" : null;
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 

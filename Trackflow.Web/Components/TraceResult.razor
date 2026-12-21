@@ -1,0 +1,133 @@
+@* The answer of a trace: what the code was read as, then for every place it was found the work order, product and customer block and the chain from the pallet down, with the matched level marked. *@
+<section class="trace-result" aria-labelledby="trace-result-title">
+    <h2 id="trace-result-title">@Headline</h2>
+    <p class="trace-read">Read as @KindText: <span class="code trace-query">@Result.Query</span></p>
+    @if (Result.Matches.Count == 0)
+    {
+        <p class="trace-none">@NoMatchText</p>
+    }
+    else
+    {
+        <ul class="trace-matches">
+            @foreach (var match in Result.Matches)
+            {
+                <li class="label trace-match">
+                    <div class="label-block">
+                        <div class="trace-title">
+                            <h3>Work order <a class="code" href="work-orders/@match.WorkOrder.Id">@match.WorkOrder.LotNumber</a></h3>
+                            <StatusChip Text="@StatusChip.NameOf(match.WorkOrder.Status)" Tone="@StatusChip.ToneOf(match.WorkOrder.Status)" />
+                        </div>
+                        <dl class="label-fields">
+                            <div><dt>Product</dt><dd><a href="products/@match.Product.Id">@match.Product.Name</a></dd></div>
+                            <div><dt>GTIN</dt><dd class="code">@match.Product.GTIN</dd></div>
+                            <div><dt>Customer</dt><dd><a href="customers/@match.Customer.Id">@match.Customer.Name</a></dd></div>
+                            <div><dt>GLN</dt><dd class="code">@match.Customer.GLN</dd></div>
+                            <div><dt>Expiry</dt><dd class="code">@match.WorkOrder.ExpiryDate.ToString("yyyy-MM-dd")</dd></div>
+                        </dl>
+                    </div>
+                    <div class="label-block">
+                        <p class="label-caption">Where it is</p>
+                        <ol class="chain" aria-label="Packing chain from the pallet down">
+                            @foreach (var row in ChainOf(match))
+                            {
+                                <li class="@(row.Matched ? "chain-row chain-row-match" : row.Absent ? "chain-row chain-row-absent" : "chain-row")" style="--depth: @row.Depth"
+                                    aria-current="@(row.Matched ? "true" : null)">
+                                    @if (row.Icon is not null)
+                                    {
+                                        <Icon Name="@row.Icon" />
+                                    }
+                                    <span class="chain-label">@row.Label</span>
+                                    @if (row.Code is not null)
+                                    {
+                                        <span class="code chain-code">@row.Code</span>
+                                    }
+                                    @if (row.Meta is not null)
+                                    {
+                                        <span class="chain-meta">@row.Meta</span>
+                                    }
+                                    @if (row.Status is { } status)
+                                    {
+                                        <StatusChip Text="@status.ToString()" Tone="@StatusChip.ToneOf(status)" />
+                                    }
+                                    @if (row.Matched)
+                                    {
+                                        <span class="chain-flag">Matched</span>
+                                    }
+                                    @if (row.NodeId is { } nodeId)
+                                    {
+                                        <a class="chain-open" href="work-orders/@match.WorkOrder.Id?node=@nodeId">Open<span class="visually-hidden"> @row.Label.ToLowerInvariant() @row.Code in the work order</span></a>
+                                    }
+                                    @if (row.ElementString is not null)
+                                    {
+                                        <span class="code chain-sub">@row.ElementString</span>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (Result.Truncated)
+        {
+            <p class="trace-note">Only the newest @Result.Matches.Count matches are listed; more places carry this code. Serial numbers are unique per GTIN, not globally: enter the GS1 element string, (01) GTIN and (21) serial number, to pick one product.</p>
+        }
+    }
+</section>
+
+@code {
+    /// <summary>One line of the chain: a level of the hierarchy, or a level that the matched unit does not have.</summary>
+    public sealed record ChainRow(int Depth, string Label, string? Icon = null, string? Code = null, string? Meta = null, Guid? NodeId = null,
+        bool Matched = false, bool Absent = false, SerialNumberStatus? Status = null, string? ElementString = null);
+
+    [Parameter, EditorRequired] public TraceResultDto Result { get; set; } = null!;
+
+    private string Headline => Result.Matches.Count switch
+    {
+        0 => "No match",
+        1 => "1 match",
+        var n => Result.Truncated ? $"{n}+ matches" : $"{n} matches"
+    };
+
+    private string KindText => Result.Kind switch
+    {
+        TraceCodeKind.Sscc => "an SSCC",
+        TraceCodeKind.ElementString => "a GS1 element string (GTIN and serial number)",
+        _ => "a serial number"
+    };
+
+    private string NoMatchText => Result.Kind switch
+    {
+        TraceCodeKind.Sscc => "No box or pallet of any work order has this SSCC.",
+        TraceCodeKind.ElementString => "No unit has this GTIN and serial number together.",
+        _ => "No work order has a serial number like this."
+    };
+
+    /// <summary>The chain of one match, from the pallet down; the level the code identifies is marked.</summary>
+    public static IReadOnlyList<ChainRow> ChainOf(TraceMatchDto match)
+    {
+        var rows = new List<ChainRow>();
+        var isPallet = match.Level == TraceMatchLevel.Pallet;
+        var isBox = match.Level == TraceMatchLevel.Box;
+
+        if (match.Pallet is { } pallet)
+            rows.Add(new(0, "Pallet", "pallet", pallet.SSCC, Count(pallet.ItemCount, "box", "boxes"), pallet.Id, Matched: isPallet));
+        else if (match.Box is not null)
+            rows.Add(new(0, "Not on a pallet", Absent: true));
+
+        if (!isPallet)
+        {
+            if (match.Box is { } box)
+                rows.Add(new(1, "Box", "box", box.SSCC, Count(box.ItemCount, "unit", "units"), box.Id, Matched: isBox));
+            else
+                rows.Add(new(1, "Not packed into a box yet", Absent: true));
+        }
+
+        if (match.Serial is { } serial)
+            rows.Add(new(2, "Unit", "serial", serial.Serial, null, serial.Id, Matched: true, Status: serial.Status, ElementString: serial.GS1Barcode));
+
+        return rows;
+    }
+
+    private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+}

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Trackflow.API.Authentication;
@@ -37,7 +36,7 @@ public class MetaController : ControllerBase
 
         return Ok(new MetaDto
         {
-            Version = ApplicationVersion,
+            Version = ApplicationVersion.Current,
             Demo = demo != null,
             NextResetAt = demo != null && database != null && ResetIsEnabled(demo, database)
                 ? DemoSchedule.NextResetAfter(_time.GetUtcNow(), demo.ResetHourUtc)
@@ -49,9 +48,4 @@ public class MetaController : ControllerBase
     // The reset refuses to run on SQL Server unless it is explicitly released (see DemoDatabaseReset)
     private static bool ResetIsEnabled(DemoOptions demo, DatabaseOptions database) =>
         database.ResolveProvider() != DatabaseProvider.SqlServer || demo.AllowResetOnSqlServer;
-
-    // Informational version without the build metadata (the "+commit" suffix the SDK appends)
-    private static string ApplicationVersion { get; } =
-        (typeof(MetaController).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? typeof(MetaController).Assembly.GetName().Version?.ToString() ?? "unknown").Split('+')[0];
 }

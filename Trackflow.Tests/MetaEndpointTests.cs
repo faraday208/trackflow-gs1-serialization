@@ -23,6 +23,10 @@ public class MetaEndpointTests
         Assert.Null(meta.NextResetAt);
         Assert.False(string.IsNullOrWhiteSpace(meta.Version));
         Assert.DoesNotContain('+', meta.Version);
+        // The version is defined once (Directory.Build.props) and read from the assembly: the test follows it instead of pinning a number
+        var assembly = typeof(Program).Assembly.GetName().Version!;
+        Assert.Equal(new Version(assembly.Major, assembly.Minor, assembly.Build), Version.Parse(meta.Version));
+        Assert.True(Version.Parse(meta.Version) >= new Version(2, 0, 0));
         Assert.DoesNotContain(ConfiguredApiFactory.ApiKey, await response.Content.ReadAsStringAsync());
     }
 

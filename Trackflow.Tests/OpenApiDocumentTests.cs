@@ -34,7 +34,8 @@ public class OpenApiDocumentTests
         var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
         Assert.StartsWith("3.1.", doc.GetProperty("openapi").GetString());
         Assert.Equal("Trackflow API", doc.GetProperty("info").GetProperty("title").GetString());
-        Assert.Equal("v1", doc.GetProperty("info").GetProperty("version").GetString());
+        // The version of the application, the same one /api/meta reports (defined once in Directory.Build.props)
+        Assert.Equal((await client.GetFromJsonAsync<Trackflow.Shared.DTOs.MetaDto>("/api/meta"))!.Version, doc.GetProperty("info").GetProperty("version").GetString());
         // No "servers": clients resolve the API against the address the document came from, whatever proxy is in front
         Assert.False(doc.TryGetProperty("servers", out _));
     }
@@ -242,6 +243,32 @@ public class OpenApiDocumentTests
             unit.GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
         Assert.True(unit.TryGetProperty("404", out _));
         Assert.True(paths.GetProperty("/api/WorkOrders/{id}/boxes").GetProperty("post").GetProperty("responses").TryGetProperty("201", out _));
+    }
+
+    [Fact]
+    public async Task Trace_is_documented_as_an_open_search_with_the_result_schema_and_a_400_problem()
+    {
+        using var factory = new ApiFactory("a-key", "Production");
+        using var client = factory.CreateClient();
+        var doc = await LoadAsync(client);
+
+        var get = doc.GetProperty("paths").GetProperty("/api/trace").GetProperty("get");
+        Assert.False(get.TryGetProperty("security", out _));
+        Assert.StartsWith("Finds where a code is", get.GetProperty("summary").GetString());
+        var code = get.GetProperty("parameters").EnumerateArray().Single();
+        Assert.Equal("code", code.GetProperty("name").GetString());
+        Assert.Equal("query", code.GetProperty("in").GetString());
+        Assert.Equal("The code to look for", code.GetProperty("description").GetString());
+        var responses = get.GetProperty("responses");
+        Assert.Equal("#/components/schemas/TraceResultDto",
+            responses.GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.GetProperty("400").GetProperty("content").TryGetProperty("application/problem+json", out _));
+
+        var schemas = doc.GetProperty("components").GetProperty("schemas");
+        foreach (var name in new[] { "TraceResultDto", "TraceMatchDto", "TraceWorkOrderDto", "TraceProductDto", "TraceCustomerDto", "TraceUnitDto", "TraceSerialDto", "TraceCodeKind", "TraceMatchLevel" })
+            Assert.True(schemas.TryGetProperty(name, out _), name);
+        Assert.Equal("string", schemas.GetProperty("TraceCodeKind").GetProperty("type").GetString());
+        Assert.Contains("the query in its normal form", schemas.GetProperty("TraceResultDto").GetProperty("properties").GetProperty("query").GetProperty("description").GetString()!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

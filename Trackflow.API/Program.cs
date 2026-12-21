@@ -61,6 +61,7 @@ builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<WorkOrderService>();
 builder.Services.AddScoped<EpcisExportService>();
 builder.Services.AddScoped<AggregationService>();
+builder.Services.AddScoped<TraceService>();
 builder.Services.AddScoped<GS1Service>();
 builder.Services.AddSingleton<GS1DataMatrixGenerator>();
 builder.Services.AddSingleton<GS1Parser>();
@@ -141,7 +142,7 @@ builder.Services.AddOpenApi(options =>
         document.Info = new OpenApiInfo
         {
             Title = "Trackflow API",
-            Version = "v1",
+            Version = ApplicationVersion.Current,
             Description = demoOptions.Enabled ? DemoText.SwaggerDescription : "GS1 serialization and aggregation simulation API"
         };
         // No "servers": the document is read from the address it is served at, so behind a reverse proxy it never points at an internal address

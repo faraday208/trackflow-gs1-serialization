@@ -1,0 +1,179 @@
+@page "/products"
+@page "/products/{Id:guid}"
+@implements IDisposable
+@inject TrackflowApi Api
+@inject PanelMeta Meta
+
+<PageTitle>@(_selected is null ? "Products" : _selected.Name) - Trackflow</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Products</h1>
+    @if (_products is null && _failure is null)
+    {
+        <div class="skeleton" role="status" aria-label="Loading products"><div class="sk-block sk-tall"></div></div>
+    }
+    else if (_failure is not null)
+    {
+        <ErrorPanel Level="2" Title="@(_failure.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "Products could not be loaded")" Message="@_failure.Message" OnRetry="LoadAsync" />
+    }
+    else if (_products!.Count == 0)
+    {
+        <p>There are no products yet.</p>
+        <LockedActions GroupLabel="Product actions (locked)" Labels="@NewAction" Verbs="create products" WriteProtected="_writeProtected" />
+    }
+    else
+    {
+        <LockedActions GroupLabel="Product actions (locked)" Labels="@NewAction" Verbs="create products" WriteProtected="_writeProtected" />
+        <div class="columns columns-list @(Id is null ? null : "has-selection")">
+            <div class="list-pane">
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <caption class="visually-hidden">Products</caption>
+                        <thead>
+                            <tr>
+                                <SortHeader Sort="_sort" Column="name" Label="Name" OnChanged="Changed" />
+                                <SortHeader Sort="_sort" Column="gtin" Label="GTIN" OnChanged="Changed" />
+                                <SortHeader Sort="_sort" Column="customer" Label="Customer" Class="hide-narrow" OnChanged="Changed" />
+                                <SortHeader Sort="_sort" Column="added" Label="Added" Class="hide-narrow" OnChanged="Changed" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var product in _sort.Apply(_products, Keys))
+                            {
+                                <tr class="@(product.Id == Id ? "row-current" : null)">
+                                    <th scope="row"><a href="products/@product.Id" aria-current="@(product.Id == Id ? "true" : null)">@product.Name</a></th>
+                                    <td class="code">@product.GTIN</td>
+                                    <td class="hide-narrow">@product.CustomerName</td>
+                                    <td class="code hide-narrow">@product.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="detail-pane">
+                @if (Id is not null && _selected is null)
+                {
+                    <ErrorPanel Level="2" Title="Product not found" Message="There is no product with this id. It may have been removed by the daily demo reset.">
+                        <a class="btn" href="products">Show all products</a>
+                    </ErrorPanel>
+                }
+                else if (_selected is not null)
+                {
+                    <ProductRecord Product="_selected" Customer="_customer" WorkOrders="_orders" RelatedFailed="_relatedFailed" OnRetry="Retry" WriteProtected="_writeProtected" />
+                }
+                else
+                {
+                    <p class="detail-empty">Select a product to see its customer and the work orders that make it.</p>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] NewAction = ["New product"];
+
+    private static readonly IReadOnlyDictionary<string, Func<ProductDto, IComparable>> Keys = new Dictionary<string, Func<ProductDto, IComparable>>
+    {
+        ["name"] = p => p.Name,
+        ["gtin"] = p => p.GTIN,
+        ["customer"] = p => p.CustomerName,
+        ["added"] = p => p.CreatedAt
+    };
+
+    private readonly SortState _sort = new("name");
+    private List<ProductDto>? _products;
+    private LoadFailure? _failure;
+    private ProductDto? _selected;
+    private CustomerDto? _customer;
+    private IReadOnlyList<WorkOrderDto>? _orders;
+    private List<WorkOrderDto>? _allOrders;
+    private bool _relatedFailed;
+    private bool _writeProtected = true;
+    private Guid? _relatedFor;
+    private CancellationTokenSource? _cts;
+
+    [Parameter] public Guid? Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _writeProtected = (await Meta.GetAsync())?.WriteProtected ?? true;
+        await LoadAsync();
+    }
+
+    protected override Task OnParametersSetAsync() => ResolveAsync();
+
+    private async Task LoadAsync()
+    {
+        _failure = null;
+        _products = null;
+        try
+        {
+            _products = await Api.GetProductsAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            _failure = LoadFailure.From(e);
+        }
+        _relatedFor = null;
+        await ResolveAsync();
+    }
+
+    private void Changed() => StateHasChanged();
+
+    private Task Retry()
+    {
+        _relatedFor = null;
+        return ResolveAsync();
+    }
+
+    /// <summary>Finds the selected product in the loaded list and loads what its record shows: its customer and its work orders.</summary>
+    private async Task ResolveAsync()
+    {
+        _selected = Id is { } id ? _products?.FirstOrDefault(p => p.Id == id) : null;
+        if (_selected is null)
+        {
+            _relatedFor = null;
+            return;
+        }
+        if (_relatedFor == _selected.Id)
+            return;
+
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        var product = _selected;
+        _relatedFor = product.Id;
+        _customer = null;
+        _relatedFailed = false;
+        // Every work order is loaded once and filtered here: there is no endpoint for the work orders of one product, and the list is small
+        _orders = _allOrders is null ? null : OrdersOf(product);
+        StateHasChanged();
+        try
+        {
+            var customer = Api.GetCustomerAsync(product.CustomerId, token);
+            var orders = _allOrders is null ? Api.GetWorkOrdersAsync(token) : Task.FromResult(_allOrders);
+            _customer = await customer;
+            _allOrders = await orders;
+            _orders = OrdersOf(product);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // another product was selected meanwhile
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            if (!token.IsCancellationRequested)
+                _relatedFailed = true;
+        }
+    }
+
+    private IReadOnlyList<WorkOrderDto> OrdersOf(ProductDto product) => _allOrders!.Where(o => o.ProductId == product.Id).ToList();
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

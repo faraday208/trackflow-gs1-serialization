@@ -1,0 +1,182 @@
+@page "/trace"
+@implements IDisposable
+@inject TrackflowApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Trace - Trackflow</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Trace</h1>
+    <p class="lede">Find where a code is: the work order, product and customer it belongs to, and the box and pallet it sits in.</p>
+
+    <form class="trace-form" @onsubmit="SubmitAsync" novalidate>
+        <div class="field">
+            <label for="trace-code">SSCC, serial number or GS1 element string</label>
+            <div class="field-row">
+                <input id="trace-code" class="trace-input code" type="text" @bind="_input" @bind:event="oninput"
+                       autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="@TraceMaxLength"
+                       aria-invalid="@(_message is null ? null : "true")"
+                       aria-describedby="@(_message is null ? "trace-hint" : "trace-hint trace-error")" />
+                <button type="submit" class="btn btn-primary"><Icon Name="search" />Search</button>
+            </div>
+            <p id="trace-hint" class="field-hint">An SSCC has 18 digits, also written (00)... or 00...; a serial number is as printed after (21).</p>
+            @if (_message is not null)
+            {
+                <p id="trace-error" class="field-error"><Icon Name="alert" Size="16" />@_message</p>
+            }
+        </div>
+    </form>
+
+    @if (_examples.Count > 0)
+    {
+        <div class="examples">
+            <p class="examples-title" id="examples-title">Try a code from the sample work order</p>
+            <ul class="examples-list" aria-labelledby="examples-title">
+                @foreach (var example in _examples)
+                {
+                    <li><span class="examples-kind">@example.Kind</span> <a class="code" href="@ExampleHref(example)">@example.Code</a></li>
+                }
+            </ul>
+        </div>
+    }
+
+    <div class="trace-output" aria-live="polite">
+        @switch (_state)
+        {
+            case State.Searching:
+                <div class="skeleton" role="status" aria-label="Searching"><div class="sk-line sk-title"></div><div class="sk-block"></div><div class="sk-block sk-tall"></div></div>
+                break;
+            case State.Found:
+                <TraceResult Result="_result!" />
+                break;
+            case State.Failed:
+                <ErrorPanel Level="2" Title="@(_failure!.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "The search could not be completed")" Message="@_failure.Message" OnRetry="SearchAsync" />
+                break;
+            case State.Idle:
+                <section class="forms" aria-labelledby="forms-title">
+                    <h2 id="forms-title">What you can enter</h2>
+                    <dl class="forms-list">
+                        <div><dt>SSCC</dt><dd>The 18 digits of a box or pallet, with or without (00) in front. Shows the box or pallet, what is in it and where it is.</dd></div>
+                        <div><dt>Serial number</dt><dd>As stored, for example the digits after (21). Serial numbers are unique per GTIN, so the same serial can be found in more than one product.</dd></div>
+                        <div><dt>GS1 element string</dt><dd>(01) GTIN and (21) serial number, in brackets or as scanned with separators. This picks one unit of one product.</dd></div>
+                    </dl>
+                </section>
+                break;
+        }
+    </div>
+</div>
+
+@code {
+    private enum State { Idle, Searching, Found, Failed }
+
+    // An element string with a lot, a date and the separators fits well inside this
+    private const int TraceMaxLength = 200;
+    private const string EmptyMessage = "Enter a code to trace: an SSCC, a serial number or a GS1 element string.";
+
+    private State _state = State.Idle;
+    private string _input = "";
+    private string? _message;
+    private string? _loadedCode;
+    private bool _first = true;
+    private TraceResultDto? _result;
+    private LoadFailure? _failure;
+    private IReadOnlyList<TraceExample> _examples = [];
+    private CancellationTokenSource? _cts;
+
+    /// <summary>The code lives in the address (<c>?code=</c>), so a copied link shows the same result.</summary>
+    [SupplyParameterFromQuery(Name = "code")] public string? Code { get; set; }
+
+    protected override void OnInitialized() => _ = LoadExamplesAsync();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_first || Code != _loadedCode)
+        {
+            _first = false;
+            _loadedCode = Code;
+            _input = Code ?? "";
+            await SearchAsync();
+        }
+    }
+
+    private string ExampleHref(TraceExample example) => Navigation.GetUriWithQueryParameter("code", example.Code);
+
+    private async Task SubmitAsync()
+    {
+        var code = _input.Trim();
+        if (code.Length == 0)
+        {
+            _message = EmptyMessage;
+            return;
+        }
+
+        if (code == Code)
+            await SearchAsync(); // the same code again: ask again, the address does not change
+        else
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("code", code));
+    }
+
+    private async Task SearchAsync()
+    {
+        _cts?.Cancel();
+        _message = null;
+        _failure = null;
+        _result = null;
+        if (string.IsNullOrWhiteSpace(Code))
+        {
+            _state = State.Idle;
+            return;
+        }
+
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _state = State.Searching;
+        StateHasChanged();
+        try
+        {
+            _result = await Api.TraceAsync(Code.Trim(), token);
+            _state = State.Found;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // a newer search took over
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            var failure = LoadFailure.From(e);
+            if (failure.Kind == LoadFailureKind.Rejected)
+            {
+                // The API says what is wrong with the code; it is shown at the field
+                _message = failure.Message;
+                _state = State.Idle;
+            }
+            else
+            {
+                _failure = failure;
+                _state = State.Failed;
+            }
+        }
+    }
+
+    // The examples come from the featured work order; without them the screen still works, it just offers none
+    private async Task LoadExamplesAsync()
+    {
+        try
+        {
+            var featured = FeaturedOrder.Pick(await Api.GetWorkOrdersAsync());
+            if (featured is null)
+                return;
+            _examples = TraceExamples.From(await Api.GetWorkOrderDetailAsync(featured.Id));
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

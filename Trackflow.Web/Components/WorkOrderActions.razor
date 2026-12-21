@@ -1,16 +1,8 @@
 @* The write endpoints a work order has (print, verify, aggregate, reset), locked, with the reason in one line. *@
-<div class="locked-actions">
-    <div class="locked-buttons" role="group" aria-label="Work order actions (locked)">
-        <LockedAction Label="Print all" />
-        <LockedAction Label="Verify all" />
-        <LockedAction Label="Aggregate" />
-        <LockedAction Label="Reset" />
-    </div>
-    <p class="locked-note">@(WriteProtected
-        ? "Write actions need an API key; visitors are read-only."
-        : "This panel is read-only; use the API to print, verify, aggregate or reset.")</p>
-</div>
+<LockedActions GroupLabel="Work order actions (locked)" Labels="@Labels" Verbs="print, verify, aggregate or reset" WriteProtected="WriteProtected" />
 
 @code {
+    private static readonly string[] Labels = ["Print all", "Verify all", "Aggregate", "Reset"];
+
     [Parameter] public bool WriteProtected { get; set; } = true;
 }

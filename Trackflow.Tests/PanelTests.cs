@@ -16,12 +16,27 @@ public class PanelTests
     [InlineData("/")]
     [InlineData("/work-orders")]
     [InlineData("/trace")]
+    [InlineData("/products")]
+    [InlineData("/customers")]
     public async Task Root_and_client_routes_serve_the_html_shell(string path)
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         await AssertShellAsync(await client.GetAsync(path));
+    }
+
+    [Theory]
+    [InlineData("/work-orders/{0}?node={0}")]
+    [InlineData("/products/{0}")]
+    [InlineData("/customers/{0}")]
+    [InlineData("/trace?code=%281%29%2801%29")]
+    public async Task Nested_and_query_routes_serve_the_shell_not_a_404(string route)
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        await AssertShellAsync(await client.GetAsync(string.Format(route, Guid.NewGuid())));
     }
 
     [Fact]
@@ -102,6 +117,9 @@ public class PanelTests
     [Theory]
     [InlineData("/")]
     [InlineData("/work-orders")]
+    [InlineData("/trace")]
+    [InlineData("/products")]
+    [InlineData("/customers")]
     [InlineData("/css/app.css")]
     [InlineData("/_framework/blazor.webassembly.js")]
     public async Task The_panel_needs_no_api_key_when_one_is_configured(string path)

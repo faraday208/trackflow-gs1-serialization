@@ -1,0 +1,15 @@
+@inject PanelMeta Meta
+
+<footer class="footer">
+    <p>
+        Trackflow@(_meta is { Version.Length: > 0 } ? " " + _meta.Version : "") <span aria-hidden="true">&middot;</span> GS1 serialization simulation <span aria-hidden="true">&middot;</span> MIT
+        <span aria-hidden="true">&middot;</span>
+        <a href="https://github.com/faraday208/trackflow-gs1-serialization" target="_blank" rel="noopener">Source on GitHub<Icon Name="external" Size="12" /></a>
+    </p>
+</footer>
+
+@code {
+    private MetaDto? _meta;
+
+    protected override async Task OnInitializedAsync() => _meta = await Meta.GetAsync();
+}

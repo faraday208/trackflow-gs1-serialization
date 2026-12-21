@@ -4,11 +4,11 @@
         <StatusChip Text="@StatusChip.NameOf(Detail.Status)" Tone="@StatusChip.ToneOf(Detail.Status)" />
     </div>
     <dl class="fields">
-        <div><dt>Product</dt><dd>@Detail.Product.Name</dd></div>
+        <div><dt>Product</dt><dd><a href="products/@Detail.Product.Id">@Detail.Product.Name</a></dd></div>
         <div><dt>GTIN</dt><dd class="code">@Detail.Product.GTIN</dd></div>
         <div><dt>Lot</dt><dd class="code">@Detail.LotNumber</dd></div>
         <div><dt>Expiry</dt><dd class="code">@Detail.ExpiryDate.ToString("yyyy-MM-dd")</dd></div>
-        <div><dt>Customer</dt><dd>@Detail.Customer.CompanyName</dd></div>
+        <div><dt>Customer</dt><dd><a href="customers/@Detail.Customer.Id">@Detail.Customer.CompanyName</a></dd></div>
         <div><dt>Quantity</dt><dd>@Detail.Quantity units</dd></div>
         <div><dt>Packing</dt><dd>@Detail.BoxCapacity per box, @Detail.PalletCapacity boxes per pallet</dd></div>
     </dl>

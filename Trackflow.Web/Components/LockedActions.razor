@@ -1,0 +1,20 @@
+@* The write endpoints of a resource, shown locked, with the reason in one line. Visitors are read-only. *@
+<div class="locked-actions">
+    <div class="locked-buttons" role="group" aria-label="@GroupLabel">
+        @foreach (var label in Labels)
+        {
+            <LockedAction Label="@label" />
+        }
+    </div>
+    <p class="locked-note">@(WriteProtected
+        ? "Write actions need an API key; visitors are read-only."
+        : "This panel is read-only; use the API to " + Verbs + ".")</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string GroupLabel { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = [];
+    /// <summary>What the API offers instead, for the line shown when no key is needed (a list like "print, verify, aggregate or reset").</summary>
+    [Parameter, EditorRequired] public string Verbs { get; set; } = "";
+    [Parameter] public bool WriteProtected { get; set; } = true;
+}

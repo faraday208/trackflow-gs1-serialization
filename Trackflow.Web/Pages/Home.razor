@@ -40,8 +40,7 @@
                 return;
             }
 
-            // The featured order is one that went through the whole line, so the hierarchy has something to show
-            var featured = orders.FirstOrDefault(o => o.Status == WorkOrderStatus.Completed) ?? orders[0];
+            var featured = FeaturedOrder.Pick(orders)!;
             Navigation.NavigateTo($"work-orders/{featured.Id}", replace: true);
         }
         catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)

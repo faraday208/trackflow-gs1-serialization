@@ -1,0 +1,68 @@
+@* One product: its fields, its customer, and the work orders that make it. Read-only; the write actions of the API are shown locked. *@
+<section class="record" aria-labelledby="record-title">
+    <h2 id="record-title">@Product.Name</h2>
+    <LockedActions GroupLabel="Product actions (locked)" Labels="@Actions" Verbs="edit or delete products" WriteProtected="WriteProtected" />
+    <dl class="record-fields">
+        <div><dt>GTIN</dt><dd class="code">@Product.GTIN</dd></div>
+        <div><dt>Customer</dt><dd><a href="customers/@Product.CustomerId">@Product.CustomerName</a></dd></div>
+        @if (Customer is not null)
+        {
+            <div><dt>GLN</dt><dd class="code">@Customer.GLN</dd></div>
+        }
+        <div><dt>Added</dt><dd class="code">@Product.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd")</dd></div>
+    </dl>
+
+    <h3>Work orders</h3>
+    @if (RelatedFailed)
+    {
+        <p class="note">The work orders could not be loaded. <button type="button" class="link" @onclick="OnRetry">Retry</button></p>
+    }
+    else if (WorkOrders is null)
+    {
+        <div class="skeleton" role="status" aria-label="Loading work orders"><div class="sk-block"></div></div>
+    }
+    else if (WorkOrders.Count == 0)
+    {
+        <p class="record-empty">No work order makes this product yet.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <caption class="visually-hidden">Work orders of @Product.Name</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Lot</th>
+                        <th scope="col" class="num">Quantity</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Expiry</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var order in WorkOrders)
+                    {
+                        <tr>
+                            <th scope="row" class="code"><a href="work-orders/@order.Id">@order.LotNumber</a></th>
+                            <td class="num">@order.Quantity</td>
+                            <td><StatusChip Text="@StatusChip.NameOf(order.Status)" Tone="@StatusChip.ToneOf(order.Status)" /></td>
+                            <td class="code">@order.ExpiryDate.ToString("yyyy-MM-dd")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly string[] Actions = ["Edit", "Delete"];
+
+    [Parameter, EditorRequired] public ProductDto Product { get; set; } = null!;
+    /// <summary>The product's customer; null while it loads or when it could not be loaded (the name from the product stays).</summary>
+    [Parameter] public CustomerDto? Customer { get; set; }
+    /// <summary>The work orders of this product, newest first; null while they load.</summary>
+    [Parameter] public IReadOnlyList<WorkOrderDto>? WorkOrders { get; set; }
+    [Parameter] public bool RelatedFailed { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+    [Parameter] public bool WriteProtected { get; set; } = true;
+}

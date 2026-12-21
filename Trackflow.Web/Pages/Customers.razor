@@ -1,0 +1,168 @@
+@page "/customers"
+@page "/customers/{Id:guid}"
+@implements IDisposable
+@inject TrackflowApi Api
+@inject PanelMeta Meta
+
+<PageTitle>@(_selected is null ? "Customers" : _selected.CompanyName) - Trackflow</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Customers</h1>
+    @if (_customers is null && _failure is null)
+    {
+        <div class="skeleton" role="status" aria-label="Loading customers"><div class="sk-block sk-tall"></div></div>
+    }
+    else if (_failure is not null)
+    {
+        <ErrorPanel Level="2" Title="@(_failure.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "Customers could not be loaded")" Message="@_failure.Message" OnRetry="LoadAsync" />
+    }
+    else if (_customers!.Count == 0)
+    {
+        <p>There are no customers yet.</p>
+        <LockedActions GroupLabel="Customer actions (locked)" Labels="@NewAction" Verbs="create customers" WriteProtected="_writeProtected" />
+    }
+    else
+    {
+        <LockedActions GroupLabel="Customer actions (locked)" Labels="@NewAction" Verbs="create customers" WriteProtected="_writeProtected" />
+        <div class="columns columns-list @(Id is null ? null : "has-selection")">
+            <div class="list-pane">
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <caption class="visually-hidden">Customers</caption>
+                        <thead>
+                            <tr>
+                                <SortHeader Sort="_sort" Column="company" Label="Company" OnChanged="Changed" />
+                                <SortHeader Sort="_sort" Column="gln" Label="GLN" OnChanged="Changed" />
+                                <SortHeader Sort="_sort" Column="description" Label="Description" Class="hide-narrow" OnChanged="Changed" />
+                                <SortHeader Sort="_sort" Column="added" Label="Added" Class="hide-narrow" OnChanged="Changed" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var customer in _sort.Apply(_customers, Keys))
+                            {
+                                <tr class="@(customer.Id == Id ? "row-current" : null)">
+                                    <th scope="row"><a href="customers/@customer.Id" aria-current="@(customer.Id == Id ? "true" : null)">@customer.CompanyName</a></th>
+                                    <td class="code">@customer.GLN</td>
+                                    <td class="hide-narrow">@customer.Description</td>
+                                    <td class="code hide-narrow">@customer.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="detail-pane">
+                @if (Id is not null && _selected is null)
+                {
+                    <ErrorPanel Level="2" Title="Customer not found" Message="There is no customer with this id. It may have been removed by the daily demo reset.">
+                        <a class="btn" href="customers">Show all customers</a>
+                    </ErrorPanel>
+                }
+                else if (_selected is not null)
+                {
+                    <CustomerRecord Customer="_selected" Products="_products" RelatedFailed="_relatedFailed" OnRetry="Retry" WriteProtected="_writeProtected" />
+                }
+                else
+                {
+                    <p class="detail-empty">Select a customer to see its GLN and its products.</p>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] NewAction = ["New customer"];
+
+    private static readonly IReadOnlyDictionary<string, Func<CustomerDto, IComparable>> Keys = new Dictionary<string, Func<CustomerDto, IComparable>>
+    {
+        ["company"] = c => c.CompanyName,
+        ["gln"] = c => c.GLN,
+        ["description"] = c => c.Description ?? "",
+        ["added"] = c => c.CreatedAt
+    };
+
+    private readonly SortState _sort = new("company");
+    private List<CustomerDto>? _customers;
+    private LoadFailure? _failure;
+    private CustomerDto? _selected;
+    private IReadOnlyList<ProductDto>? _products;
+    private bool _relatedFailed;
+    private bool _writeProtected = true;
+    private Guid? _relatedFor;
+    private CancellationTokenSource? _cts;
+
+    [Parameter] public Guid? Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _writeProtected = (await Meta.GetAsync())?.WriteProtected ?? true;
+        await LoadAsync();
+    }
+
+    protected override Task OnParametersSetAsync() => ResolveAsync();
+
+    private async Task LoadAsync()
+    {
+        _failure = null;
+        _customers = null;
+        try
+        {
+            _customers = await Api.GetCustomersAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            _failure = LoadFailure.From(e);
+        }
+        _relatedFor = null;
+        await ResolveAsync();
+    }
+
+    private void Changed() => StateHasChanged();
+
+    private Task Retry()
+    {
+        _relatedFor = null;
+        return ResolveAsync();
+    }
+
+    /// <summary>Finds the selected customer in the loaded list and loads its products.</summary>
+    private async Task ResolveAsync()
+    {
+        _selected = Id is { } id ? _customers?.FirstOrDefault(c => c.Id == id) : null;
+        if (_selected is null)
+        {
+            _relatedFor = null;
+            return;
+        }
+        if (_relatedFor == _selected.Id)
+            return;
+
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _relatedFor = _selected.Id;
+        _products = null;
+        _relatedFailed = false;
+        StateHasChanged();
+        try
+        {
+            _products = await Api.GetProductsOfCustomerAsync(_selected.Id, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // another customer was selected meanwhile
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            if (!token.IsCancellationRequested)
+                _relatedFailed = true;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

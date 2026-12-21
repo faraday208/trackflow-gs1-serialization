@@ -1,0 +1,21 @@
+@* A column header that sorts the table on the page: a button inside the th, with aria-sort on the th. *@
+<th scope="col" class="@Class" aria-sort="@Sort.AriaSort(Column)">
+    <button type="button" class="sort" @onclick="Toggle">
+        @Label
+        <Icon Name="@(Sort.Column != Column ? "sort" : Sort.Descending ? "arrow-down" : "arrow-up")" Size="12" />
+    </button>
+</th>
+
+@code {
+    [Parameter, EditorRequired] public SortState Sort { get; set; } = null!;
+    [Parameter, EditorRequired] public string Column { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Task Toggle()
+    {
+        Sort.Toggle(Column);
+        return OnChanged.InvokeAsync();
+    }
+}

@@ -1,0 +1,64 @@
+@* One customer: its fields and its products. Read-only; the write actions of the API are shown locked. *@
+<section class="record" aria-labelledby="record-title">
+    <h2 id="record-title">@Customer.CompanyName</h2>
+    <LockedActions GroupLabel="Customer actions (locked)" Labels="@Actions" Verbs="edit or delete customers" WriteProtected="WriteProtected" />
+    <dl class="record-fields">
+        <div><dt>GLN</dt><dd class="code">@Customer.GLN</dd></div>
+        <div><dt>Company prefix</dt><dd><span class="code">@CompanyPrefix</span> <span class="record-hint">First 7 digits of the GLN; the SSCCs of this customer's boxes and pallets start with 0 and this prefix.</span></dd></div>
+        <div><dt>Description</dt><dd>@(string.IsNullOrWhiteSpace(Customer.Description) ? "None" : Customer.Description)</dd></div>
+        <div><dt>Added</dt><dd class="code">@Customer.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd")</dd></div>
+    </dl>
+
+    <h3>Products</h3>
+    @if (RelatedFailed)
+    {
+        <p class="note">The products could not be loaded. <button type="button" class="link" @onclick="OnRetry">Retry</button></p>
+    }
+    else if (Products is null)
+    {
+        <div class="skeleton" role="status" aria-label="Loading products"><div class="sk-block"></div></div>
+    }
+    else if (Products.Count == 0)
+    {
+        <p class="record-empty">This customer has no products yet.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <caption class="visually-hidden">Products of @Customer.CompanyName</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Product</th>
+                        <th scope="col">GTIN</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var product in Products)
+                    {
+                        <tr>
+                            <th scope="row"><a href="products/@product.Id">@product.Name</a></th>
+                            <td class="code">@product.GTIN</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly string[] Actions = ["Edit", "Delete"];
+
+    [Parameter, EditorRequired] public CustomerDto Customer { get; set; } = null!;
+    /// <summary>The customer's products; null while they load.</summary>
+    [Parameter] public IReadOnlyList<ProductDto>? Products { get; set; }
+    [Parameter] public bool RelatedFailed { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+    [Parameter] public bool WriteProtected { get; set; } = true;
+
+    /// <summary>The SSCC company prefix the API derives from the GLN: its first 7 digits.</summary>
+    public static string PrefixOf(string gln) => gln.Length >= 7 ? gln[..7] : gln;
+
+    private string CompanyPrefix => PrefixOf(Customer.GLN);
+}

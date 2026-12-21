@@ -25,6 +25,22 @@ public sealed class TrackflowApi
     public Task<WorkOrderDetailDto> GetWorkOrderDetailAsync(Guid id, CancellationToken cancellationToken = default) =>
         GetAsync<WorkOrderDetailDto>($"api/workorders/{id}/detail", cancellationToken);
 
+    public Task<List<ProductDto>> GetProductsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<List<ProductDto>>("api/products", cancellationToken);
+
+    public Task<List<ProductDto>> GetProductsOfCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
+        GetAsync<List<ProductDto>>($"api/products/customer/{customerId}", cancellationToken);
+
+    public Task<List<CustomerDto>> GetCustomersAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<List<CustomerDto>>("api/customers", cancellationToken);
+
+    public Task<CustomerDto> GetCustomerAsync(Guid id, CancellationToken cancellationToken = default) =>
+        GetAsync<CustomerDto>($"api/customers/{id}", cancellationToken);
+
+    /// <summary>Where a code (SSCC, serial number or GS1 element string) is, across all work orders.</summary>
+    public Task<TraceResultDto> TraceAsync(string code, CancellationToken cancellationToken = default) =>
+        GetAsync<TraceResultDto>($"api/trace?code={Uri.EscapeDataString(code)}", cancellationToken);
+
     public Task<MetaDto> GetMetaAsync(CancellationToken cancellationToken = default) =>
         GetAsync<MetaDto>("api/meta", cancellationToken);
 
