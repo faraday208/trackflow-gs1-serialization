@@ -135,6 +135,6 @@ public sealed class DemoSeeder
             Gln, Gtin, packed.Id);
     }
 
-    private static DateTime LastDayOfMonth(DateTime date) =>
-        new DateTime(date.Year, date.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1).AddDays(-1);
+    private static DateOnly LastDayOfMonth(DateTime date) =>
+        new DateOnly(date.Year, date.Month, 1).AddMonths(1).AddDays(-1);
 }

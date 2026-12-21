@@ -188,33 +188,36 @@ public class GS1Parser
                 throw new ArgumentException($"AI {definition.Ai} at position {valuePosition} exceeds {MaxVariableLength} characters.");
         }
 
-        var element = new GS1ElementDto { Ai = definition.Ai, Title = definition.Title, Value = value, Valid = true };
+        string? error = null;
+        string? isoDate = null;
 
         if (definition.Ai is "00" or "01")
         {
             if (!GS1CheckDigit.IsValid(value))
-                Fail(element, $"Check digit mismatch: expected {GS1CheckDigit.Calculate(value[..^1])}");
+                error = $"Check digit mismatch: expected {GS1CheckDigit.Calculate(value[..^1])}";
         }
         else if (definition.IsDate)
         {
             var date = ParseDate(value);
             if (date == null)
-                Fail(element, "Invalid date (expected a real calendar date in YYMMDD form)");
+                error = "Invalid date (expected a real calendar date in YYMMDD form)";
             else
-                element.Date = date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                isoDate = date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
         else if (!value.All(IsCharacterSet82))
         {
-            Fail(element, "Value contains characters outside the GS1 character set");
+            error = "Value contains characters outside the GS1 character set";
         }
 
-        return element;
-    }
-
-    private static void Fail(GS1ElementDto element, string error)
-    {
-        element.Valid = false;
-        element.Error = error;
+        return new GS1ElementDto
+        {
+            Ai = definition.Ai,
+            Title = definition.Title,
+            Value = value,
+            Valid = error == null,
+            Error = error,
+            Date = isoDate
+        };
     }
 
     private static bool IsCharacterSet82(char c) => GS1Service.IsCharacterSet82(c);

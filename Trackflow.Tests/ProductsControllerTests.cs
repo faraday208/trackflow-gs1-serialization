@@ -39,7 +39,7 @@ public class ProductsControllerTests
         Assert.Equal("Demo Company Ltd.", created.CustomerName);
         Assert.Equal(SeedCustomerId, created.CustomerId);
         Assert.EndsWith($"/api/Products/{created.Id}", response.Headers.Location!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("New Product", (await client.GetFromJsonAsync<ProductDto>(response.Headers.Location))!.Name);
+        Assert.Equal("New Product", (await client.GetJsonAsync<ProductDto>(response.Headers.Location))!.Name);
     }
 
     [Fact]
@@ -60,8 +60,8 @@ public class ProductsControllerTests
         var theirs = await CreateProductAsync(client, other.Id, "Zeta");
         await CreateProductAsync(client, other.Id, "Alpha");
 
-        var mine = await client.GetFromJsonAsync<List<ProductDto>>($"/api/products/customer/{other.Id}");
-        var seeded = await client.GetFromJsonAsync<List<ProductDto>>($"/api/products/customer/{SeedCustomerId}");
+        var mine = await client.GetJsonAsync<List<ProductDto>>($"/api/products/customer/{other.Id}");
+        var seeded = await client.GetJsonAsync<List<ProductDto>>($"/api/products/customer/{SeedCustomerId}");
         var nobody = await client.GetAsync($"/api/products/customer/{Guid.NewGuid()}");
 
         Assert.Equal(new[] { "Alpha", "Zeta" }, mine!.Select(p => p.Name));

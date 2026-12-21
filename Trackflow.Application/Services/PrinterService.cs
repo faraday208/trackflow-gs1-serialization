@@ -41,7 +41,7 @@ public class PrinterService
                 SerialNumberId = serialNumberId,
                 Success = false,
                 Message = "Serial number not found",
-                PrintedAt = DateTime.UtcNow
+                PrintedAt = DateTimeOffset.UtcNow
             };
         }
 
@@ -52,7 +52,7 @@ public class PrinterService
                 SerialNumberId = serialNumberId,
                 Success = false,
                 Message = $"Serial number cannot be printed in its current status: {serial.Status}",
-                PrintedAt = DateTime.UtcNow
+                PrintedAt = DateTimeOffset.UtcNow
             };
         }
 
@@ -76,7 +76,7 @@ public class PrinterService
                 SerialNumberId = serialNumberId,
                 Success = true,
                 Message = "Print successful",
-                PrintedAt = DateTime.UtcNow
+                PrintedAt = DateTimeOffset.UtcNow
             };
         }
 
@@ -87,7 +87,7 @@ public class PrinterService
             SerialNumberId = serialNumberId,
             Success = false,
             Message = "Printer error (simulated)",
-            PrintedAt = DateTime.UtcNow
+            PrintedAt = DateTimeOffset.UtcNow
         };
     }
 
@@ -117,24 +117,19 @@ public class PrinterService
         // One timestamp for the whole batch, so the serials printed by one call form one EPCIS commissioning event
         var batchTime = SerialNumber.NowUtcMs();
 
+        _logger.LogInformation("Batch print started: {WorkOrderId}, {Count} items", workOrderId, serialsToPrint.Count);
+
+        var details = new List<PrintResult>();
+        foreach (var serial in serialsToPrint)
+            details.Add(await PrintAsync(serial.Id, batchTime, cancellationToken));
+
         var result = new PrintBatchResult
         {
             Total = serialsToPrint.Count,
-            Details = new List<PrintResult>()
+            Printed = details.Count(d => d.Success),
+            Failed = details.Count(d => !d.Success),
+            Details = details
         };
-
-        _logger.LogInformation("Batch print started: {WorkOrderId}, {Count} items", workOrderId, serialsToPrint.Count);
-
-        foreach (var serial in serialsToPrint)
-        {
-            var printResult = await PrintAsync(serial.Id, batchTime, cancellationToken);
-            result.Details.Add(printResult);
-
-            if (printResult.Success)
-                result.Printed++;
-            else
-                result.Failed++;
-        }
 
         _logger.LogInformation("Batch print completed: {Printed} succeeded, {Failed} failed",
             result.Printed, result.Failed);

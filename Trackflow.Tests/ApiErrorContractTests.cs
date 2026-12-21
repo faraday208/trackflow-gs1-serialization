@@ -33,7 +33,7 @@ public class ApiErrorContractTests
         { "GET", "/api/workorders/{id}", null },
         { "GET", "/api/workorders/{id}/detail", null },
         { "GET", "/api/workorders/{id}/epcis", null },
-        { "PUT", "/api/workorders/{id}/status", "1" },
+        { "PUT", "/api/workorders/{id}/status", "\"Completed\"" },
         { "POST", "/api/workorders/{id}/aggregate", null },
         { "POST", "/api/workorders/{id}/boxes", $"[\"{AnyGuid}\"]" },
         { "POST", "/api/workorders/{id}/pallets", $"[\"{AnyGuid}\"]" },
@@ -82,7 +82,7 @@ public class ApiErrorContractTests
             new CreateProductDto { CustomerId = SeedCustomerId, GTIN = "123", Name = "x" });
         var badQuantity = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = SeedProduct1Id, Quantity = 0, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1)
+            ProductId = SeedProduct1Id, Quantity = 0, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1)
         });
         var badStatus = await client.PutAsJsonAsync($"/api/workorders/{SeedWorkOrderId}/status", 99);
         var badParse = await client.PostAsJsonAsync("/api/gs1/parse", new ParseGS1Dto { Data = "(99)12345" });
@@ -92,7 +92,7 @@ public class ApiErrorContractTests
         Assert.Contains("GLN is invalid", await ProblemDetailAsync(badGln, HttpStatusCode.BadRequest));
         Assert.Contains("GTIN is invalid", await ProblemDetailAsync(badGtin, HttpStatusCode.BadRequest));
         Assert.Contains("Quantity", await ProblemDetailAsync(badQuantity, HttpStatusCode.BadRequest));
-        Assert.Contains("Invalid work order status", await ProblemDetailAsync(badStatus, HttpStatusCode.BadRequest));
+        Assert.Contains("See 'errors'", await ProblemDetailAsync(badStatus, HttpStatusCode.BadRequest)); // a number is not a status name
         Assert.Contains("Unknown or unsupported AI", await ProblemDetailAsync(badParse, HttpStatusCode.BadRequest));
         Assert.Contains("See 'errors'", await ProblemDetailAsync(malformedJson, HttpStatusCode.BadRequest));
         await AssertProblemAsync(missingBody, HttpStatusCode.BadRequest);
@@ -109,7 +109,7 @@ public class ApiErrorContractTests
             new CreateProductDto { CustomerId = Guid.NewGuid(), GTIN = NewGtin(), Name = "x" });
         var workOrderOfUnknownProduct = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = Guid.NewGuid(), Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1)
+            ProductId = Guid.NewGuid(), Quantity = 1, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1)
         });
         var boxOfUnknownSerial = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", new[] { Guid.NewGuid() });
         var palletOfUnknownBox = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", new[] { Guid.NewGuid() });
@@ -156,7 +156,7 @@ public class ApiErrorContractTests
 
         var overlap = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = product.Id, Quantity = 2, LotNumber = "L2", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = 2
+            ProductId = product.Id, Quantity = 2, LotNumber = "L2", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = 2
         });
         var nothingVerified = await client.PostAsync($"/api/workorders/{wo.Id}/aggregate", null);
         var notVerified = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes",
@@ -175,7 +175,7 @@ public class ApiErrorContractTests
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
         var wo = await CreateWorkOrderAsync(client, SeedProduct1Id, quantity: 1);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"/api/workorders/{wo.Id}/status", finished)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutStatusAsync(wo.Id, finished)).StatusCode);
 
         var response = await client.PostAsync($"/api/plc/{wo.Id}/start", null);
 

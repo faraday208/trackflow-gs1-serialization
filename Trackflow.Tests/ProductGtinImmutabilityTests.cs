@@ -108,7 +108,7 @@ public class ProductGtinImmutabilityTests
         using var other = db.NewContext();
         await new WorkOrderService(other, db.GS1).CreateAsync(new CreateWorkOrderDto
         {
-            ProductId = TestDb.SeedProduct1Id, Quantity = 3, LotNumber = "L", ExpiryDate = new DateTime(2027, 6, 30),
+            ProductId = TestDb.SeedProduct1Id, Quantity = 3, LotNumber = "L", ExpiryDate = new DateOnly(2027, 6, 30),
             SerialStart = 1, BoxCapacity = 2, PalletCapacity = 2
         });
 
@@ -133,7 +133,7 @@ public class ProductGtinImmutabilityTests
         using var creator = db.NewContext();
         var wo = await new WorkOrderService(creator, db.GS1).CreateAsync(new CreateWorkOrderDto
         {
-            ProductId = product.Id, Quantity = 2, LotNumber = "L", ExpiryDate = new DateTime(2027, 6, 30),
+            ProductId = product.Id, Quantity = 2, LotNumber = "L", ExpiryDate = new DateOnly(2027, 6, 30),
             SerialStart = 1, BoxCapacity = 2, PalletCapacity = 2
         });
 

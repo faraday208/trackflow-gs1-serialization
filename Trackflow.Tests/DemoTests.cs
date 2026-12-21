@@ -320,7 +320,7 @@ public class DemoSeederTests
         var freshDetail = await db.WorkOrders.GetDetailAsync(fresh.Id);
         Assert.Equal(DemoSeeder.FreshQuantity, freshDetail!.SerialNumbers.Count);
         Assert.All(freshDetail.SerialNumbers, s => Assert.Equal(SerialNumberStatus.Generated, s.Status));
-        Assert.True(freshDetail.ExpiryDate > DateTime.UtcNow);
+        Assert.True(freshDetail.ExpiryDate > DateOnly.FromDateTime(DateTime.UtcNow));
     }
 
     [Fact]
@@ -355,15 +355,15 @@ public class DemoApiTests : IClassFixture<DemoApiTests.DemoFactory>
     public async Task StartupSeed_IsServedOverHttp_IncludingDataMatrixAndEpcis()
     {
         var client = _factory.CreateApiClient(withKey: false);
-        var customers = await client.GetFromJsonAsync<List<CustomerDto>>("/api/customers");
+        var customers = await client.GetJsonAsync<List<CustomerDto>>("/api/customers");
         Assert.Contains(customers!, c => c.GLN == DemoSeeder.Gln);
 
-        var workOrders = await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders");
+        var workOrders = await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders");
         var packed = workOrders!.Single(w => w.LotNumber == DemoSeeder.PackedLot);
         Assert.Equal(WorkOrderStatus.Completed, packed.Status);
         Assert.Contains(workOrders!, w => w.LotNumber == DemoSeeder.FreshLot && w.Status == WorkOrderStatus.Created);
 
-        var detail = await client.GetFromJsonAsync<WorkOrderDetailDto>($"/api/workorders/{packed.Id}/detail");
+        var detail = await client.GetJsonAsync<WorkOrderDetailDto>($"/api/workorders/{packed.Id}/detail");
         var svg = await client.GetAsync($"/api/serialization/{detail!.SerialNumbers[0].Id}/datamatrix");
         Assert.Equal(HttpStatusCode.OK, svg.StatusCode);
         Assert.Contains("<svg", await svg.Content.ReadAsStringAsync());
@@ -437,15 +437,15 @@ public class DemoResetTests
         var client = factory.CreateApiClient();
         var visitor = await ApiTestHelpers.CreateCustomerAsync(client, "visitor");
         await ApiTestHelpers.CreateProductAsync(client, visitor.Id);
-        var before = (await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders"))!.Single(w => w.LotNumber == DemoSeeder.PackedLot);
+        var before = (await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders"))!.Single(w => w.LotNumber == DemoSeeder.PackedLot);
 
         await factory.Services.GetRequiredService<IDemoReset>().ResetAsync(CancellationToken.None);
 
-        var customers = (await client.GetFromJsonAsync<List<CustomerDto>>("/api/customers"))!;
+        var customers = (await client.GetJsonAsync<List<CustomerDto>>("/api/customers"))!;
         Assert.DoesNotContain(customers, c => c.Id == visitor.Id);
         Assert.Contains(customers, c => c.GLN == DemoSeeder.Gln);
         Assert.Equal(2, customers.Count); // the model seed customer and the demo customer
-        var workOrders = (await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders"))!;
+        var workOrders = (await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders"))!;
         Assert.Equal(3, workOrders.Count);
         var after = workOrders.Single(w => w.LotNumber == DemoSeeder.PackedLot);
         Assert.NotEqual(before.Id, after.Id); // really a new database, not the old rows
@@ -495,7 +495,7 @@ public class DemoResetTests
         using var factory = NewDemo(new() { ["Demo:ResetDrainTimeoutSeconds"] = "1" });
         factory.CreateClient();
         var gate = factory.Services.GetRequiredService<DemoResetGate>();
-        var customersBefore = (await factory.CreateApiClient().GetFromJsonAsync<List<CustomerDto>>("/api/customers"))!.Count;
+        var customersBefore = (await factory.CreateApiClient().GetJsonAsync<List<CustomerDto>>("/api/customers"))!.Count;
         var visitor = await ApiTestHelpers.CreateCustomerAsync(factory.CreateApiClient(), "keep me");
         Assert.True(gate.TryEnter()); // a request that never finishes
 
@@ -512,7 +512,7 @@ public class DemoResetTests
         // the old database is still the live one, and requests are served again
         Assert.False(gate.IsClosed);
         gate.Exit();
-        var customers = (await factory.CreateApiClient().GetFromJsonAsync<List<CustomerDto>>("/api/customers"))!;
+        var customers = (await factory.CreateApiClient().GetJsonAsync<List<CustomerDto>>("/api/customers"))!;
         Assert.Contains(customers, c => c.Id == visitor.Id);
         Assert.Equal(customersBefore + 1, customers.Count);
         Assert.False(File.Exists(factory.DatabasePath + ".reset"));
@@ -529,7 +529,7 @@ public class DemoResetTests
         await Assert.ThrowsAnyAsync<Exception>(() =>
             factory.Services.GetRequiredService<IDemoReset>().ResetAsync(CancellationToken.None));
 
-        var customers = (await client.GetFromJsonAsync<List<CustomerDto>>("/api/customers"))!;
+        var customers = (await client.GetJsonAsync<List<CustomerDto>>("/api/customers"))!;
         Assert.Contains(customers, c => c.Id == visitor.Id);
         Assert.False(factory.Services.GetRequiredService<DemoResetGate>().IsClosed);
     }
@@ -581,7 +581,7 @@ public class DemoResetTests
         using var factory = new ConfiguredApiFactory();
         var client = factory.CreateApiClient();
 
-        var customers = (await client.GetFromJsonAsync<List<CustomerDto>>("/api/customers"))!;
+        var customers = (await client.GetJsonAsync<List<CustomerDto>>("/api/customers"))!;
         Assert.DoesNotContain(customers, c => c.GLN == DemoSeeder.Gln);
         Assert.Null(factory.Services.GetService<IDemoReset>());
         Assert.DoesNotContain(factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>(), s => s is DemoResetService);

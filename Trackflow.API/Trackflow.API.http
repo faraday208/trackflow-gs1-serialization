@@ -48,3 +48,25 @@ Accept: text/plain
 ### EPCIS 2.0 export of a work order (JSON-LD, application/ld+json; GET, so no API key; replace the id)
 GET {{Trackflow.API_HostAddress}}/api/workorders/00000000-0000-0000-0000-000000000000/epcis
 Accept: application/ld+json
+
+### Create a work order (write endpoint; expiryDate is a calendar date: yyyy-MM-dd, a date-time is rejected with 400; replace the product id)
+POST {{Trackflow.API_HostAddress}}/api/workorders
+Content-Type: application/json
+X-Api-Key: {{apiKey}}
+
+{
+  "productId": "00000000-0000-0000-0000-000000000000",
+  "quantity": 25,
+  "lotNumber": "LOT2026A",
+  "expiryDate": "2028-06-30",
+  "serialStart": 1,
+  "boxCapacity": 10,
+  "palletCapacity": 2
+}
+
+### Set the status of a work order (write endpoint; the body is the status name as a JSON string: Created, InProgress, Completed or Cancelled; a number answers 400; replace the id)
+PUT {{Trackflow.API_HostAddress}}/api/workorders/00000000-0000-0000-0000-000000000000/status
+Content-Type: application/json
+X-Api-Key: {{apiKey}}
+
+"Completed"

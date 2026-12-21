@@ -38,11 +38,11 @@ public class WorkOrderService
                 GTIN = w.Product.GTIN,
                 Quantity = w.Quantity,
                 LotNumber = w.LotNumber,
-                ExpiryDate = w.ExpiryDate,
+                ExpiryDate = WireTime.ToDate(w.ExpiryDate),
                 Status = w.Status,
                 BoxCapacity = w.BoxCapacity,
                 PalletCapacity = w.PalletCapacity,
-                CreatedAt = w.CreatedAt
+                CreatedAt = WireTime.ToUtc(w.CreatedAt)
             })
             .ToListAsync(cancellationToken);
     }
@@ -60,11 +60,11 @@ public class WorkOrderService
                 GTIN = w.Product.GTIN,
                 Quantity = w.Quantity,
                 LotNumber = w.LotNumber,
-                ExpiryDate = w.ExpiryDate,
+                ExpiryDate = WireTime.ToDate(w.ExpiryDate),
                 Status = w.Status,
                 BoxCapacity = w.BoxCapacity,
                 PalletCapacity = w.PalletCapacity,
-                CreatedAt = w.CreatedAt
+                CreatedAt = WireTime.ToUtc(w.CreatedAt)
             })
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -91,11 +91,11 @@ public class WorkOrderService
             Id = workOrder.Id,
             Quantity = workOrder.Quantity,
             LotNumber = workOrder.LotNumber,
-            ExpiryDate = workOrder.ExpiryDate,
+            ExpiryDate = WireTime.ToDate(workOrder.ExpiryDate),
             Status = workOrder.Status,
             BoxCapacity = workOrder.BoxCapacity,
             PalletCapacity = workOrder.PalletCapacity,
-            CreatedAt = workOrder.CreatedAt,
+            CreatedAt = WireTime.ToUtc(workOrder.CreatedAt),
             Product = new ProductDto
             {
                 Id = workOrder.Product.Id,
@@ -103,7 +103,7 @@ public class WorkOrderService
                 CustomerName = workOrder.Product.Customer.CompanyName,
                 GTIN = workOrder.Product.GTIN,
                 Name = workOrder.Product.Name,
-                CreatedAt = workOrder.Product.CreatedAt
+                CreatedAt = WireTime.ToUtc(workOrder.Product.CreatedAt)
             },
             Customer = new CustomerDto
             {
@@ -111,7 +111,7 @@ public class WorkOrderService
                 CompanyName = workOrder.Product.Customer.CompanyName,
                 GLN = workOrder.Product.Customer.GLN,
                 Description = workOrder.Product.Customer.Description,
-                CreatedAt = workOrder.Product.Customer.CreatedAt
+                CreatedAt = WireTime.ToUtc(workOrder.Product.Customer.CreatedAt)
             },
             SerialNumbers = workOrder.SerialNumbers
                 .OrderBy(s => s.Serial)
@@ -206,13 +206,16 @@ public class WorkOrderService
                     "Choose a different serial start.");
             }
 
+            // The expiry is a calendar date: stored as midnight of that date, never shifted by a time zone
+            var expiry = WireTime.ToStored(dto.ExpiryDate);
+
             var workOrder = new WorkOrder
             {
                 Id = Guid.NewGuid(),
                 ProductId = dto.ProductId,
                 Quantity = dto.Quantity,
                 LotNumber = dto.LotNumber,
-                ExpiryDate = dto.ExpiryDate,
+                ExpiryDate = expiry,
                 SerialStart = dto.SerialStart,
                 BoxCapacity = dto.BoxCapacity,
                 PalletCapacity = dto.PalletCapacity,
@@ -229,7 +232,7 @@ public class WorkOrderService
                 var gs1Barcode = _gs1Service.GenerateGS1Barcode(
                     product.GTIN,
                     serialNumber,
-                    dto.ExpiryDate,
+                    expiry,
                     dto.LotNumber
                 );
 
@@ -254,11 +257,11 @@ public class WorkOrderService
                 GTIN = product.GTIN,
                 Quantity = workOrder.Quantity,
                 LotNumber = workOrder.LotNumber,
-                ExpiryDate = workOrder.ExpiryDate,
+                ExpiryDate = WireTime.ToDate(workOrder.ExpiryDate),
                 Status = workOrder.Status,
                 BoxCapacity = workOrder.BoxCapacity,
                 PalletCapacity = workOrder.PalletCapacity,
-                CreatedAt = workOrder.CreatedAt
+                CreatedAt = WireTime.ToUtc(workOrder.CreatedAt)
             };
         }, onParentMissing: () => throw new InvalidRequestException("Product not found"), cancellationToken: cancellationToken);
     }

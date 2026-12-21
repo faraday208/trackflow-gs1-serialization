@@ -133,24 +133,19 @@ public class CameraService
         // One timestamp for the whole batch, so the serials inspected by one call form one EPCIS inspection event per outcome
         var batchTime = SerialNumber.NowUtcMs();
 
+        _logger.LogInformation("Batch verification started: {WorkOrderId}, {Count} items", workOrderId, serialsToVerify.Count);
+
+        var details = new List<VerifyResult>();
+        foreach (var serial in serialsToVerify)
+            details.Add(await VerifyAsync(serial.Id, batchTime, cancellationToken));
+
         var result = new VerifyBatchResult
         {
             Total = serialsToVerify.Count,
-            Details = new List<VerifyResult>()
+            Verified = details.Count(d => d.Success),
+            Rejected = details.Count(d => !d.Success),
+            Details = details
         };
-
-        _logger.LogInformation("Batch verification started: {WorkOrderId}, {Count} items", workOrderId, serialsToVerify.Count);
-
-        foreach (var serial in serialsToVerify)
-        {
-            var verifyResult = await VerifyAsync(serial.Id, batchTime, cancellationToken);
-            result.Details.Add(verifyResult);
-
-            if (verifyResult.Success)
-                result.Verified++;
-            else
-                result.Rejected++;
-        }
 
         _logger.LogInformation("Batch verification completed: {Verified} verified, {Rejected} rejected",
             result.Verified, result.Rejected);

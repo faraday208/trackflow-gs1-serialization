@@ -1,24 +1,24 @@
 namespace Trackflow.Shared.DTOs;
 
-public class CustomerDto
+public sealed record CustomerDto
 {
-    public Guid Id { get; set; }
-    public string CompanyName { get; set; } = string.Empty;
-    public string GLN { get; set; } = string.Empty;
-    public string? Description { get; set; }
-    public DateTime CreatedAt { get; set; }
+    public Guid Id { get; init; }
+    public string CompanyName { get; init; } = string.Empty;
+    public string GLN { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
 }
 
-public class CreateCustomerDto
+public sealed record CreateCustomerDto
 {
-    public string CompanyName { get; set; } = string.Empty;
-    public string GLN { get; set; } = string.Empty;
-    public string? Description { get; set; }
+    public string CompanyName { get; init; } = string.Empty;
+    public string GLN { get; init; } = string.Empty;
+    public string? Description { get; init; }
 }
 
-public class UpdateCustomerDto
+public sealed record UpdateCustomerDto
 {
-    public string CompanyName { get; set; } = string.Empty;
-    public string GLN { get; set; } = string.Empty;
-    public string? Description { get; set; }
+    public string CompanyName { get; init; } = string.Empty;
+    public string GLN { get; init; } = string.Empty;
+    public string? Description { get; init; }
 }

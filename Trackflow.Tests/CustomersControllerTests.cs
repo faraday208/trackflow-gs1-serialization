@@ -41,7 +41,7 @@ public class CustomersControllerTests
         Assert.Equal("first", created.Description);
         Assert.EndsWith($"/api/Customers/{created.Id}", response.Headers.Location!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
 
-        var fetched = await client.GetFromJsonAsync<CustomerDto>(response.Headers.Location);
+        var fetched = await client.GetJsonAsync<CustomerDto>(response.Headers.Location);
         Assert.Equal(created.Id, fetched!.Id);
         Assert.Equal(gln, fetched.GLN);
     }
@@ -77,7 +77,7 @@ public class CustomersControllerTests
         var response = await client.PostAsJsonAsync("/api/customers", new CreateCustomerDto { CompanyName = "Bad", GLN = gln });
 
         Assert.Contains("GLN is invalid", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
-        Assert.Single(await client.GetFromJsonAsync<List<CustomerDto>>("/api/customers") ?? []);
+        Assert.Single(await client.GetJsonAsync<List<CustomerDto>>("/api/customers") ?? []);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class CustomersControllerTests
         Assert.Equal(customer.Id, updated.Id);
         Assert.Equal("After", updated.CompanyName);
         Assert.Equal(newGln, updated.GLN);
-        var fetched = await client.GetFromJsonAsync<CustomerDto>($"/api/customers/{customer.Id}");
+        var fetched = await client.GetJsonAsync<CustomerDto>($"/api/customers/{customer.Id}");
         Assert.Equal("After", fetched!.CompanyName);
         Assert.Equal("changed", fetched.Description);
     }
@@ -147,7 +147,7 @@ public class CustomersControllerTests
 
         await AssertProblemAsync(invalid, HttpStatusCode.BadRequest);
         await AssertProblemAsync(foreign, HttpStatusCode.Conflict);
-        Assert.Equal(customer.GLN, (await client.GetFromJsonAsync<CustomerDto>($"/api/customers/{customer.Id}"))!.GLN);
+        Assert.Equal(customer.GLN, (await client.GetJsonAsync<CustomerDto>($"/api/customers/{customer.Id}"))!.GLN);
     }
 
     [Fact]

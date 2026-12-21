@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Trackflow.Shared.DTOs;
 
 namespace Trackflow.Client.Services;
@@ -9,7 +10,9 @@ public class ApiClient
     private readonly HttpClient _httpClient;
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        // The API writes enums as their member names ("Completed")
+        Converters = { new JsonStringEnumConverter() }
     };
 
     public ApiClient(string baseUrl = "http://localhost:5101")

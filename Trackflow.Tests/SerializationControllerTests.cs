@@ -299,7 +299,7 @@ public class SerializationControllerTests
         var started = await (await client.PostAsync($"/api/plc/{wo.Id}/start", null)).ExpectAsync<PLCStatus>(HttpStatusCode.OK);
         Assert.True(started.IsRunning);
         await VerifyAllAsync(client, wo.Id);
-        var production = await client.GetFromJsonAsync<ProductionStatus>($"/api/serialization/{wo.Id}/status");
+        var production = await client.GetJsonAsync<ProductionStatus>($"/api/serialization/{wo.Id}/status");
         Assert.Equal(5, production!.Verified);
         Assert.True(production.IsRunning);
 

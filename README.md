@@ -121,6 +121,9 @@ curl -X POST $API/api/serialization/<workOrderId>/print
 curl -X POST $API/api/serialization/<workOrderId>/verify
 curl -X POST $API/api/workorders/<workOrderId>/aggregate
 
+# set the work order status by name (a JSON string; a number is rejected with 400)
+curl -X PUT $API/api/workorders/<workOrderId>/status -H 'Content-Type: application/json' -d '"Cancelled"'
+
 # serials, element strings and the box/pallet hierarchy
 curl $API/api/workorders/<workOrderId>/detail
 
@@ -139,6 +142,16 @@ curl $API/api/packing-units/<packingUnitId>/label.zpl -o pallet.zpl
 # parse a GS1 element string (bracketed form; raw scanner data with ]d2 and GS works too)
 curl -X POST $API/api/gs1/parse -H 'Content-Type: application/json' \
   -d '{"data":"(01)04006381333931(21)0000000001(17)280630(10)LOT2026A"}'
+```
+
+### JSON format
+
+- **Enums are strings** with the member names as declared: work order `status` is `Created`, `InProgress`, `Completed` or `Cancelled`, serial number `status` is `Generated`, `Printed`, `Verified`, `Rejected` or `Aggregated`, packing unit `type` is `Box` or `Pallet`. A number is rejected with `400`.
+- **Timestamps** (`createdAt`, `printedAt`, `startedAt`, `stoppedAt`, health `timestamp`) are UTC with an explicit offset: `"2026-12-21T18:09:04.5721811+00:00"`.
+- **`expiryDate`** is a calendar date, `"2028-06-30"`, without time or time zone; a value with a time component is rejected with `400`.
+
+```json
+{ "id": "...", "lotNumber": "LOT2026A", "expiryDate": "2028-06-30", "status": "InProgress", "createdAt": "2026-12-21T18:09:04.5721811+00:00" }
 ```
 
 ### Windows client
@@ -309,7 +322,7 @@ Unmatched routes, ids that are not GUIDs and `405` answer the same shape. A `500
 - Deleting is a soft delete: rows get `IsDeleted` / `DeletedAt` and disappear from the API, but stay in the database. There is no endpoint to list or restore them and no audit trail of who deleted what.
 - Parent/child integrity under soft delete is protected by a lock on the parent row (customer, product, work order), so concurrent delete and create requests cannot leave a live child under a deleted parent. The other half of the database's old guarantees is unchanged: status updates from print, verify and the PLC simulation are not serialized against a delete and may touch a row that was just deleted.
 - SSCC serial references are reserved from a counter per company prefix (7 digits, taken from the customer GLN), so concurrent aggregations never collide, but the numbering has gaps (a block is reserved per request, and references of soft-deleted packing units are never reused). A prefix has 999,999,999 references; when they run out the request is rejected with `409`. Customers whose GLNs share a prefix share the counter.
-- Work order status changes are validated only for being a defined status (`Created`, `InProgress`, `Completed`, `Cancelled`); there are no transition rules, and the PLC start refuses only `Completed` and `Cancelled` work orders. The PLC stop does not change the work order status (there is no paused status).
+- Work order status changes are validated only for being a defined status name (`Created`, `InProgress`, `Completed`, `Cancelled`; a number or an unknown name answers `400`); there are no transition rules, and the PLC start refuses only `Completed` and `Cancelled` work orders. The PLC stop does not change the work order status (there is no paused status).
 - The EPCIS export is derived from state at request time: no event store, no capture interface (`POST /events`), no query interface, no history (a manually retried serial shows only its last inspection, a reset erases the events), no sensor, transformation, association or transaction events, no shipping or receiving events. All events use one location (the customer's GLN) as a simplification. Timestamps backfilled by the migration are approximations. Validated against the JSON schema only, not against the SHACL shapes, and not certified.
 - Migrations are applied automatically at startup, which suits a demo but not a production deployment.
 - The live demo runs on SQLite, not SQL Server (see Live demo for what differs): one writer at a time, no enforced text column lengths, case-sensitive text comparison, a schema created from the model instead of migrations, `synchronous=NORMAL`. The SQLite path was exercised with the same race check as SQL Server, but a load of that size is not a measure of what a busy site would need; a single SQLite file is not a production database for this system. The demo reset is atomic only for SQLite (new file swapped in); on SQL Server (opt-in) it drops and recreates the database in place.

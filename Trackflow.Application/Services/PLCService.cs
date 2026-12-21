@@ -54,7 +54,7 @@ public class PLCService
             {
                 WorkOrderId = workOrderId,
                 IsRunning = true,
-                StartedAt = DateTime.UtcNow,
+                StartedAt = DateTimeOffset.UtcNow,
                 StoppedAt = null,
                 Message = "Production line started"
             };
@@ -96,14 +96,18 @@ public class PLCService
                 };
             }
 
-            existingState.IsRunning = false;
-            existingState.StoppedAt = DateTime.UtcNow;
-            existingState.Message = "Production line stopped";
+            var stopped = existingState with
+            {
+                IsRunning = false,
+                StoppedAt = DateTimeOffset.UtcNow,
+                Message = "Production line stopped"
+            };
+            _plcStates[workOrderId] = stopped;
 
             _logger.LogInformation("PLC: Production stopped - Work order: {WorkOrderId}, Duration: {Duration}",
-                workOrderId, existingState.StoppedAt - existingState.StartedAt);
+                workOrderId, stopped.StoppedAt - stopped.StartedAt);
 
-            return existingState;
+            return stopped;
         }
     }
 

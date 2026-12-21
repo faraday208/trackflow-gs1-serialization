@@ -24,7 +24,7 @@ public class PlcAndPackingUnitsControllerTests
         Assert.NotNull(status.StartedAt);
         Assert.Null(status.StoppedAt);
         Assert.Equal("Production line started", status.Message);
-        Assert.Equal(WorkOrderStatus.InProgress, (await client.GetFromJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
+        Assert.Equal(WorkOrderStatus.InProgress, (await client.GetJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class PlcAndPackingUnitsControllerTests
         await client.PostAsync($"/api/plc/{wo.Id}/start", null);
 
         var stopped = await (await client.PostAsync($"/api/plc/{wo.Id}/stop", null)).ExpectAsync<PLCStatus>(HttpStatusCode.OK);
-        var status = await client.GetFromJsonAsync<PLCStatus>($"/api/plc/{wo.Id}/status");
+        var status = await client.GetJsonAsync<PLCStatus>($"/api/plc/{wo.Id}/status");
 
         Assert.False(stopped.IsRunning);
         Assert.NotNull(stopped.StoppedAt);

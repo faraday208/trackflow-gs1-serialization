@@ -53,7 +53,7 @@ public sealed class TestDb : IDisposable
             ProductId = productId ?? SeedProduct1Id,
             Quantity = quantity,
             LotNumber = lot,
-            ExpiryDate = new DateTime(2027, 6, 30),
+            ExpiryDate = new DateOnly(2027, 6, 30),
             SerialStart = serialStart,
             BoxCapacity = boxCapacity,
             PalletCapacity = palletCapacity

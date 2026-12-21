@@ -32,7 +32,7 @@ public class ProductService
                 CustomerName = p.Customer.CompanyName,
                 GTIN = p.GTIN,
                 Name = p.Name,
-                CreatedAt = p.CreatedAt
+                CreatedAt = WireTime.ToUtc(p.CreatedAt)
             })
             .ToListAsync(cancellationToken);
     }
@@ -49,7 +49,7 @@ public class ProductService
                 CustomerName = p.Customer.CompanyName,
                 GTIN = p.GTIN,
                 Name = p.Name,
-                CreatedAt = p.CreatedAt
+                CreatedAt = WireTime.ToUtc(p.CreatedAt)
             })
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -71,7 +71,7 @@ public class ProductService
                 CustomerName = p.Customer.CompanyName,
                 GTIN = p.GTIN,
                 Name = p.Name,
-                CreatedAt = p.CreatedAt
+                CreatedAt = WireTime.ToUtc(p.CreatedAt)
             })
             .ToListAsync(cancellationToken);
     }
@@ -108,7 +108,7 @@ public class ProductService
                 CustomerName = customer.CompanyName,
                 GTIN = product.GTIN,
                 Name = product.Name,
-                CreatedAt = product.CreatedAt
+                CreatedAt = WireTime.ToUtc(product.CreatedAt)
             };
         }, onParentMissing: () => throw new InvalidRequestException("Customer not found"), cancellationToken: cancellationToken);
     }
@@ -157,7 +157,7 @@ public class ProductService
                     CustomerName = customer.CompanyName,
                     GTIN = product.GTIN,
                     Name = product.Name,
-                    CreatedAt = product.CreatedAt
+                    CreatedAt = WireTime.ToUtc(product.CreatedAt)
                 };
             }, onParentMissing: () => null, cancellationToken: cancellationToken),
             onParentMissing: () => throw new InvalidRequestException("Customer not found"), cancellationToken: cancellationToken);

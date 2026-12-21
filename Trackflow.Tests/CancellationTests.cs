@@ -56,7 +56,7 @@ public class CancellationTests
         var run = await host.RunCancelledAsync(HttpMethod.Post, "/api/workorders", sql => sql.Contains("INSERT INTO \"SerialNumbers\""),
             JsonContent.Create(new CreateWorkOrderDto
             {
-                ProductId = SeedProduct1Id, Quantity = 5, LotNumber = "CANCEL-1", ExpiryDate = new DateTime(2028, 1, 31),
+                ProductId = SeedProduct1Id, Quantity = 5, LotNumber = "CANCEL-1", ExpiryDate = new DateOnly(2028, 1, 31),
                 SerialStart = 9000, BoxCapacity = 2, PalletCapacity = 2
             }));
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -82,7 +83,13 @@ builder.Services.AddAuthorizationBuilder()
 
 // Controllers
 // NotFound/InvalidRequest/Conflict exceptions of the services -> 404/400/409, inside MVC so that they are not logged as unhandled
-builder.Services.AddControllers(options => options.Filters.Add<ApplicationExceptionFilter>()).ConfigureApiBehaviorOptions(options =>
+builder.Services.AddControllers(options => options.Filters.Add<ApplicationExceptionFilter>())
+    .AddJsonOptions(options =>
+    {
+        // Enums are written and read as their member names ("Completed"); a number is rejected with a 400. Casing: the names as declared (PascalCase)
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false));
+    })
+    .ConfigureApiBehaviorOptions(options =>
 {
     // A request that cannot be bound or validated (malformed JSON, missing field) answers 400 problem details with an
     // "errors" map; the framework leaves "detail" empty, so it is filled in to keep one error shape across the API
@@ -225,7 +232,7 @@ var healthCheckOptions = new HealthCheckOptions
         var result = new
         {
             status = report.Status.ToString(),
-            timestamp = DateTime.UtcNow,
+            timestamp = DateTimeOffset.UtcNow,
             totalDuration = report.TotalDuration.TotalMilliseconds + "ms",
             checks = report.Entries.Select(e => new
             {

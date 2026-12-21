@@ -3,80 +3,83 @@ using Trackflow.Shared.Enums;
 
 namespace Trackflow.Shared.DTOs;
 
-public class WorkOrderDto
+public sealed record WorkOrderDto
 {
-    public Guid Id { get; set; }
-    public Guid ProductId { get; set; }
-    public string ProductName { get; set; } = string.Empty;
-    public string GTIN { get; set; } = string.Empty;
-    public int Quantity { get; set; }
-    public string LotNumber { get; set; } = string.Empty;
-    public DateTime ExpiryDate { get; set; }
-    public WorkOrderStatus Status { get; set; }
-    public int BoxCapacity { get; set; }
-    public int PalletCapacity { get; set; }
-    public DateTime CreatedAt { get; set; }
+    public Guid Id { get; init; }
+    public Guid ProductId { get; init; }
+    public string ProductName { get; init; } = string.Empty;
+    public string GTIN { get; init; } = string.Empty;
+    public int Quantity { get; init; }
+    public string LotNumber { get; init; } = string.Empty;
+    /// <summary>Calendar date (yyyy-MM-dd, GS1 AI 17), not an instant: it has no time or time zone.</summary>
+    public DateOnly ExpiryDate { get; init; }
+    public WorkOrderStatus Status { get; init; }
+    public int BoxCapacity { get; init; }
+    public int PalletCapacity { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
 }
 
-public class CreateWorkOrderDto
+public sealed record CreateWorkOrderDto
 {
-    public Guid ProductId { get; set; }
-    public int Quantity { get; set; }
-    public string LotNumber { get; set; } = string.Empty;
-    public DateTime ExpiryDate { get; set; }
-    public int SerialStart { get; set; } = 1;
-    public int BoxCapacity { get; set; } = 10;
-    public int PalletCapacity { get; set; } = 10;
+    public Guid ProductId { get; init; }
+    public int Quantity { get; init; }
+    public string LotNumber { get; init; } = string.Empty;
+    /// <summary>Calendar date (yyyy-MM-dd, GS1 AI 17), not an instant: it has no time or time zone.</summary>
+    public DateOnly ExpiryDate { get; init; }
+    public int SerialStart { get; init; } = 1;
+    public int BoxCapacity { get; init; } = 10;
+    public int PalletCapacity { get; init; } = 10;
 }
 
-public class WorkOrderDetailDto
+public sealed record WorkOrderDetailDto
 {
-    public Guid Id { get; set; }
-    public int Quantity { get; set; }
-    public string LotNumber { get; set; } = string.Empty;
-    public DateTime ExpiryDate { get; set; }
-    public WorkOrderStatus Status { get; set; }
-    public int BoxCapacity { get; set; }
-    public int PalletCapacity { get; set; }
-    public DateTime CreatedAt { get; set; }
+    public Guid Id { get; init; }
+    public int Quantity { get; init; }
+    public string LotNumber { get; init; } = string.Empty;
+    /// <summary>Calendar date (yyyy-MM-dd, GS1 AI 17), not an instant: it has no time or time zone.</summary>
+    public DateOnly ExpiryDate { get; init; }
+    public WorkOrderStatus Status { get; init; }
+    public int BoxCapacity { get; init; }
+    public int PalletCapacity { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
 
-    public ProductDto Product { get; set; } = null!;
-    public CustomerDto Customer { get; set; } = null!;
-    public List<SerialNumberDto> SerialNumbers { get; set; } = new();
-    public List<PackingUnitDto> PackingUnits { get; set; } = new();
+    public ProductDto Product { get; init; } = null!;
+    public CustomerDto Customer { get; init; } = null!;
+    public List<SerialNumberDto> SerialNumbers { get; init; } = new();
+    public List<PackingUnitDto> PackingUnits { get; init; } = new();
 
-    public int TotalSerials { get; set; }
-    public int AggregatedSerials { get; set; }
-    public int TotalBoxes { get; set; }
-    public int TotalPallets { get; set; }
+    public int TotalSerials { get; init; }
+    public int AggregatedSerials { get; init; }
+    public int TotalBoxes { get; init; }
+    public int TotalPallets { get; init; }
 }
 
-public class SerialNumberDto
+public sealed record SerialNumberDto
 {
-    public Guid Id { get; set; }
-    public string Serial { get; set; } = string.Empty;
-    public SerialNumberStatus Status { get; set; }
+    public Guid Id { get; init; }
+    public string Serial { get; init; } = string.Empty;
+    public SerialNumberStatus Status { get; init; }
     [JsonPropertyName("gs1Barcode")]
-    public string GS1Barcode { get; set; } = string.Empty;
-    public Guid? PackingUnitId { get; set; }
+    public string GS1Barcode { get; init; } = string.Empty;
+    public Guid? PackingUnitId { get; init; }
 }
 
-public class PackingUnitDto
+public sealed record PackingUnitDto
 {
-    public Guid Id { get; set; }
-    public PackingUnitType Type { get; set; }
-    public string SSCC { get; set; } = string.Empty;
-    public Guid? ParentId { get; set; }
-    public int ItemCount { get; set; }
-    public List<PackingUnitDto> Children { get; set; } = new();
+    public Guid Id { get; init; }
+    public PackingUnitType Type { get; init; }
+    public string SSCC { get; init; } = string.Empty;
+    public Guid? ParentId { get; init; }
+    public int ItemCount { get; init; }
+    public List<PackingUnitDto> Children { get; init; } = new();
 }
 
-public class AggregationResultDto
+public sealed record AggregationResultDto
 {
-    public Guid WorkOrderId { get; set; }
-    public int TotalSerials { get; set; }
-    public int TotalBoxes { get; set; }
-    public int TotalPallets { get; set; }
-    public int BoxCapacity { get; set; }
-    public int PalletCapacity { get; set; }
+    public Guid WorkOrderId { get; init; }
+    public int TotalSerials { get; init; }
+    public int TotalBoxes { get; init; }
+    public int TotalPallets { get; init; }
+    public int BoxCapacity { get; init; }
+    public int PalletCapacity { get; init; }
 }

@@ -1,18 +1,18 @@
 namespace Trackflow.Shared.DTOs;
 
-public class HealthReportDto
+public sealed record HealthReportDto
 {
-    public string Status { get; set; } = string.Empty;
-    public DateTime Timestamp { get; set; }
-    public string TotalDuration { get; set; } = string.Empty;
-    public List<HealthCheckDto> Checks { get; set; } = new();
+    public string Status { get; init; } = string.Empty;
+    public DateTimeOffset Timestamp { get; init; }
+    public string TotalDuration { get; init; } = string.Empty;
+    public List<HealthCheckDto> Checks { get; init; } = new();
 }
 
-public class HealthCheckDto
+public sealed record HealthCheckDto
 {
-    public string Name { get; set; } = string.Empty;
-    public string Status { get; set; } = string.Empty;
-    public string Duration { get; set; } = string.Empty;
-    public string? Description { get; set; }
-    public string? Exception { get; set; }
+    public string Name { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
+    public string Duration { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public string? Exception { get; init; }
 }

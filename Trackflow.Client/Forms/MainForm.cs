@@ -632,12 +632,16 @@ public class MainForm : Form
             grid.Columns.Add("ExpiryDate", "Expiry Date");
             grid.Columns.Add("Status", "Status");
 
-            string[] statuses = { "Created", "In Progress", "Completed", "Cancelled" };
-
             foreach (var w in workOrders)
             {
-                var statusInt = (int)w.Status;
-                var status = statusInt >= 0 && statusInt < statuses.Length ? statuses[statusInt] : "?";
+                var status = w.Status switch
+                {
+                    WorkOrderStatus.Created => "Created",
+                    WorkOrderStatus.InProgress => "In Progress",
+                    WorkOrderStatus.Completed => "Completed",
+                    WorkOrderStatus.Cancelled => "Cancelled",
+                    _ => "?"
+                };
                 grid.Rows.Add(w.Id, w.ProductName, w.LotNumber, w.Quantity, w.ExpiryDate.ToString("dd.MM.yyyy"), status);
             }
 
@@ -918,12 +922,9 @@ public class MainForm : Form
             serialGrid.Columns.Add("GS1Barcode", "GS1 Barcode");
             serialGrid.Columns.Add("Status", "Status");
 
-            string[] statuses = { "Generated", "Printed", "Verified", "Rejected", "Aggregated" };
-
             foreach (var s in detail.SerialNumbers.Take(100))
             {
-                var statusInt = (int)s.Status;
-                var status = statusInt >= 0 && statusInt < statuses.Length ? statuses[statusInt] : "?";
+                var status = s.Status.ToString(); // the member names are the labels
                 serialGrid.Rows.Add(s.Id, s.Serial, s.GS1Barcode, status);
             }
 

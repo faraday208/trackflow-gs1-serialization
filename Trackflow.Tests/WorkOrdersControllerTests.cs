@@ -34,7 +34,7 @@ public class WorkOrdersControllerTests
 
         var response = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = SeedProduct1Id, Quantity = 12, LotNumber = "L-1", ExpiryDate = new DateTime(2028, 1, 31),
+            ProductId = SeedProduct1Id, Quantity = 12, LotNumber = "L-1", ExpiryDate = new DateOnly(2028, 1, 31),
             SerialStart = 5000, BoxCapacity = 4, PalletCapacity = 3
         });
 
@@ -60,7 +60,7 @@ public class WorkOrdersControllerTests
         using var client = factory.CreateClient();
 
         var response = await client.PostAsync("/api/workorders", RawJson(
-            $"{{\"productId\":\"{SeedProduct1Id}\",\"quantity\":3,\"lotNumber\":\"L\",\"expiryDate\":\"2028-01-31T00:00:00\"}}"));
+            $"{{\"productId\":\"{SeedProduct1Id}\",\"quantity\":3,\"lotNumber\":\"L\",\"expiryDate\":\"2028-01-31\"}}"));
 
         var created = await response.ExpectAsync<WorkOrderDto>(HttpStatusCode.Created);
         Assert.Equal(10, created.BoxCapacity);
@@ -80,12 +80,12 @@ public class WorkOrdersControllerTests
 
         var response = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = SeedProduct1Id, Quantity = quantity, LotNumber = lot, ExpiryDate = new DateTime(2028, 1, 1)
+            ProductId = SeedProduct1Id, Quantity = quantity, LotNumber = lot, ExpiryDate = new DateOnly(2028, 1, 1)
         });
 
         await AssertProblemAsync(response, HttpStatusCode.BadRequest);
         Assert.Contains(messagePart, await response.Content.ReadAsStringAsync());
-        Assert.Single(await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders") ?? []);
+        Assert.Single(await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders") ?? []);
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public class WorkOrdersControllerTests
 
         var response = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = Guid.NewGuid(), Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1)
+            ProductId = Guid.NewGuid(), Quantity = 1, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1)
         });
 
         Assert.Equal("Product not found", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
@@ -112,7 +112,7 @@ public class WorkOrdersControllerTests
 
         var response = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = product.Id, Quantity = 5, LotNumber = "L2", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = 8
+            ProductId = product.Id, Quantity = 5, LotNumber = "L2", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = 8
         });
 
         Assert.Contains("already used or reserved", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
@@ -168,10 +168,10 @@ public class WorkOrdersControllerTests
         using var client = factory.CreateClient();
         var wo = await CreateWorkOrderAsync(client, SeedProduct1Id, quantity: 1);
 
-        var response = await client.PutAsJsonAsync($"/api/workorders/{wo.Id}/status", WorkOrderStatus.Completed);
+        var response = await client.PutStatusAsync(wo.Id, WorkOrderStatus.Completed);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal(WorkOrderStatus.Completed, (await client.GetFromJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
+        Assert.Equal(WorkOrderStatus.Completed, (await client.GetJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public class WorkOrdersControllerTests
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
-        var response = await client.PutAsJsonAsync($"/api/workorders/{Guid.NewGuid()}/status", WorkOrderStatus.Cancelled);
+        var response = await client.PutStatusAsync(Guid.NewGuid(), WorkOrderStatus.Cancelled);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -365,7 +365,7 @@ public class WorkOrdersControllerTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/workorders/{wo.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/workorders/{wo.Id}/detail")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/workorders/{wo.Id}")).StatusCode);
-        Assert.DoesNotContain(await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders") ?? [], w => w.Id == wo.Id);
+        Assert.DoesNotContain(await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders") ?? [], w => w.Id == wo.Id);
     }
 
     [Fact]
@@ -377,8 +377,8 @@ public class WorkOrdersControllerTests
 
         var response = await client.PutAsJsonAsync($"/api/workorders/{wo.Id}/status", 99);
 
-        Assert.Contains("Invalid work order status", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
-        Assert.Equal(WorkOrderStatus.Created, (await client.GetFromJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
+        Assert.Contains("See 'errors'", await ProblemDetailAsync(response, HttpStatusCode.BadRequest)); // a number is not a status name
+        Assert.Equal(WorkOrderStatus.Created, (await client.GetJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
     }
 
     [Fact]

@@ -67,7 +67,7 @@ public class SqliteConcurrencyTests
                 Task.Run(() => client.DeleteAsync($"/api/products/{product.Id}")),
                 Task.Run(() => client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
                 {
-                    ProductId = product.Id, Quantity = 1, LotNumber = "RACE", ExpiryDate = new DateTime(2028, 6, 30)
+                    ProductId = product.Id, Quantity = 1, LotNumber = "RACE", ExpiryDate = new DateOnly(2028, 6, 30)
                 })));
             all.AddRange(results);
         }
@@ -131,7 +131,7 @@ public class SqliteConcurrencyTests
             0 => await client.GetAsync("/api/workorders"),
             1 => await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
             {
-                ProductId = product.Id, Quantity = 2, LotNumber = "LOAD", ExpiryDate = new DateTime(2028, 6, 30), SerialStart = i * 10 + 1
+                ProductId = product.Id, Quantity = 2, LotNumber = "LOAD", ExpiryDate = new DateOnly(2028, 6, 30), SerialStart = i * 10 + 1
             }),
             _ => await client.PostAsJsonAsync("/api/customers", new CreateCustomerDto { CompanyName = $"load-{i}", GLN = ApiTestHelpers.NewGln() })
         }));

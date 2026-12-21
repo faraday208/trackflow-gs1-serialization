@@ -30,7 +30,7 @@ public class CustomerService
                 CompanyName = c.CompanyName,
                 GLN = c.GLN,
                 Description = c.Description,
-                CreatedAt = c.CreatedAt
+                CreatedAt = WireTime.ToUtc(c.CreatedAt)
             })
             .ToListAsync(cancellationToken);
     }
@@ -45,7 +45,7 @@ public class CustomerService
                 CompanyName = c.CompanyName,
                 GLN = c.GLN,
                 Description = c.Description,
-                CreatedAt = c.CreatedAt
+                CreatedAt = WireTime.ToUtc(c.CreatedAt)
             })
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -71,7 +71,7 @@ public class CustomerService
             CompanyName = customer.CompanyName,
             GLN = customer.GLN,
             Description = customer.Description,
-            CreatedAt = customer.CreatedAt
+            CreatedAt = WireTime.ToUtc(customer.CreatedAt)
         };
     }
 
@@ -111,7 +111,7 @@ public class CustomerService
             CompanyName = customer.CompanyName,
             GLN = customer.GLN,
             Description = customer.Description,
-            CreatedAt = customer.CreatedAt
+            CreatedAt = WireTime.ToUtc(customer.CreatedAt)
         };
     }
 

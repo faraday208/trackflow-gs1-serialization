@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Trackflow.Application.GS1;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
@@ -31,9 +32,20 @@ internal static class ApiTestHelpers
         return body + Gs1.CalculateGLNCheckDigit(body);
     }
 
+    /// <summary>The wire format of the API as a client reads it: web defaults, enums as their member names.</summary>
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    public static Task<T?> GetJsonAsync<T>(this HttpClient client, string? url) => client.GetFromJsonAsync<T>(url, Json);
+
+    public static Task<T?> GetJsonAsync<T>(this HttpClient client, Uri? url) => client.GetFromJsonAsync<T>(url, Json);
+
+    /// <summary>PUT of a work order status as the API expects it: the member name as a JSON string.</summary>
+    public static Task<HttpResponseMessage> PutStatusAsync(this HttpClient client, Guid workOrderId, WorkOrderStatus status) =>
+        client.PutAsJsonAsync($"/api/workorders/{workOrderId}/status", status, Json);
+
     public static async Task<T> ReadAsync<T>(this HttpResponseMessage response)
     {
-        var value = await response.Content.ReadFromJsonAsync<T>();
+        var value = await response.Content.ReadFromJsonAsync<T>(Json);
         Assert.NotNull(value);
         return value!;
     }
@@ -67,7 +79,7 @@ internal static class ApiTestHelpers
             ProductId = productId,
             Quantity = quantity,
             LotNumber = lot,
-            ExpiryDate = new DateTime(2028, 6, 30),
+            ExpiryDate = new DateOnly(2028, 6, 30),
             SerialStart = serialStart,
             BoxCapacity = boxCapacity,
             PalletCapacity = palletCapacity
@@ -76,7 +88,7 @@ internal static class ApiTestHelpers
     }
 
     public static Task<WorkOrderDetailDto> DetailAsync(HttpClient client, Guid workOrderId) =>
-        client.GetFromJsonAsync<WorkOrderDetailDto>($"/api/workorders/{workOrderId}/detail")!;
+        client.GetJsonAsync<WorkOrderDetailDto>($"/api/workorders/{workOrderId}/detail")!;
 
     /// <summary>
     /// Takes every serial of a work order through print and camera. The simulation fails some jobs at random, so printing

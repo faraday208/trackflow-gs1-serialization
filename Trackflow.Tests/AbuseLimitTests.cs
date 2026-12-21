@@ -297,16 +297,14 @@ public class ResourceLimitTests
     {
         using var db = new TestDb();
         var limited = new WorkOrderService(db.Context, db.GS1, new WorkOrderLimits(MaxQuantity: 50));
-        var request = new CreateWorkOrderDto { ProductId = TestDb.SeedProduct1Id, Quantity = 51, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1) };
+        var request = new CreateWorkOrderDto { ProductId = TestDb.SeedProduct1Id, Quantity = 51, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1) };
 
         var e = await Assert.ThrowsAsync<InvalidRequestException>(() => limited.CreateAsync(request));
         Assert.Equal("Quantity must be at most 50", e.Message);
-        request.Quantity = 50;
-        await limited.CreateAsync(request);
+        await limited.CreateAsync(request with { Quantity = 50 });
 
         var generous = new WorkOrderService(db.Context, db.GS1, new WorkOrderLimits(MaxQuantity: 50_000));
-        request.Quantity = 10_001;
-        e = await Assert.ThrowsAsync<InvalidRequestException>(() => generous.CreateAsync(request));
+        e = await Assert.ThrowsAsync<InvalidRequestException>(() => generous.CreateAsync(request with { Quantity = 10_001 }));
         Assert.Equal("Quantity must be at most 10000", e.Message);
     }
 
@@ -317,7 +315,7 @@ public class ResourceLimitTests
         var limited = new WorkOrderService(db.Context, db.GS1, new WorkOrderLimits(MaxLiveWorkOrders: 3));
         CreateWorkOrderDto Request(int start) => new()
         {
-            ProductId = TestDb.SeedProduct1Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = start
+            ProductId = TestDb.SeedProduct1Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = start
         };
 
         var first = await limited.CreateAsync(Request(1));
@@ -336,7 +334,7 @@ public class ResourceLimitTests
         var limited = new WorkOrderService(db.Context, db.GS1, new WorkOrderLimits(MaxStoredSerialNumbers: 25));
         CreateWorkOrderDto Request(int start) => new()
         {
-            ProductId = TestDb.SeedProduct1Id, Quantity = 10, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = start
+            ProductId = TestDb.SeedProduct1Id, Quantity = 10, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = start
         };
 
         var first = await limited.CreateAsync(Request(1));
@@ -350,7 +348,7 @@ public class ResourceLimitTests
         Assert.Equal(20, await db.Context.SerialNumbers.IgnoreQueryFilters().CountAsync());
         await limited.CreateAsync(new CreateWorkOrderDto
         {
-            ProductId = TestDb.SeedProduct1Id, Quantity = 5, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = 300
+            ProductId = TestDb.SeedProduct1Id, Quantity = 5, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = 300
         });
     }
 
@@ -368,7 +366,7 @@ public class ResourceLimitTests
 
         var tooMany = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = product.Id, Quantity = 21, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1)
+            ProductId = product.Id, Quantity = 21, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1)
         });
         Assert.Contains("Quantity must be at most 20", await ApiTestHelpers.ProblemDetailAsync(tooMany, HttpStatusCode.BadRequest));
 
@@ -376,7 +374,7 @@ public class ResourceLimitTests
         await ApiTestHelpers.CreateWorkOrderAsync(client, product.Id, quantity: 20, serialStart: 100);
         var full = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = product.Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = 500
+            ProductId = product.Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = 500
         });
         Assert.Contains("limit of 3 work orders", await ApiTestHelpers.ProblemDetailAsync(full, HttpStatusCode.Conflict));
     }
@@ -392,13 +390,13 @@ public class ResourceLimitTests
         var responses = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() =>
             client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
             {
-                ProductId = product.Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = i + 1
+                ProductId = product.Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateOnly(2028, 1, 1), SerialStart = i + 1
             }))));
 
         Assert.Equal(5, responses.Count(r => r.StatusCode == HttpStatusCode.Created)); // 6 minus the model seed work order
         Assert.All(responses.Where(r => r.StatusCode != HttpStatusCode.Created),
             r => Assert.Equal(HttpStatusCode.Conflict, r.StatusCode));
-        var live = await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders");
+        var live = await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders");
         Assert.Equal(6, live!.Count);
     }
 }

@@ -193,7 +193,7 @@ public class NewWorkOrderForm : Form
                 ProductId = productItem.Id,
                 Quantity = (int)_quantityInput.Value,
                 LotNumber = _lotNumberInput.Text,
-                ExpiryDate = _expiryPicker.Value,
+                ExpiryDate = DateOnly.FromDateTime(_expiryPicker.Value),
                 SerialStart = (int)_serialStartInput.Value,
                 BoxCapacity = (int)_boxCapacityInput.Value,
                 PalletCapacity = (int)_palletCapacityInput.Value

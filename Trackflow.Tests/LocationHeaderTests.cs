@@ -45,7 +45,7 @@ public class LocationHeaderTests
 
         var response = await client.PostAsJsonAsync("/api/workorders", new CreateWorkOrderDto
         {
-            ProductId = SeedProduct1Id, Quantity = 3, LotNumber = "LOC-1", ExpiryDate = new DateTime(2028, 1, 31),
+            ProductId = SeedProduct1Id, Quantity = 3, LotNumber = "LOC-1", ExpiryDate = new DateOnly(2028, 1, 31),
             SerialStart = 7000, BoxCapacity = 2, PalletCapacity = 2
         });
 
