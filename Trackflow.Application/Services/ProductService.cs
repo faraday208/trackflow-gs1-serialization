@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
@@ -55,6 +56,10 @@ public class ProductService
 
     public async Task<List<ProductDto>> GetByCustomerIdAsync(Guid customerId)
     {
+        // The customer is addressed by the route: an unknown (or soft-deleted) one is a 404, not an empty list
+        if (!await _context.Customers.AnyAsync(c => c.Id == customerId))
+            throw new NotFoundException("Customer not found");
+
         return await _context.Products
             .Include(p => p.Customer)
             .Where(p => p.CustomerId == customerId)
@@ -74,7 +79,7 @@ public class ProductService
     public async Task<ProductDto> CreateAsync(CreateProductDto dto)
     {
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
-            throw new ArgumentException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
+            throw new InvalidRequestException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
         // The customer row stays locked until the product is saved, so a concurrent customer delete cannot slip in
         return await _context.WithParentLockAsync<Customer, ProductDto>(dto.CustomerId, async () =>
@@ -105,13 +110,13 @@ public class ProductService
                 Name = product.Name,
                 CreatedAt = product.CreatedAt
             };
-        }, onParentMissing: () => throw new ArgumentException("Customer not found"));
+        }, onParentMissing: () => throw new InvalidRequestException("Customer not found"));
     }
 
     public async Task<ProductDto?> UpdateAsync(Guid id, UpdateProductDto dto)
     {
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
-            throw new ArgumentException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
+            throw new InvalidRequestException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
         // Unknown product is answered first (404), before the target customer is looked at
         if (!await _context.Products.AnyAsync(e => e.Id == id))
@@ -136,7 +141,7 @@ public class ProductService
                     // Serials (and their stored barcodes) were issued under the old GTIN and stay reserved for it,
                     // also those of deleted work orders, so the GTIN is fixed once any work order has existed
                     if (await _context.WorkOrders.IgnoreQueryFilters().AnyAsync(w => w.ProductId == id))
-                        throw new ArgumentException("The GTIN of a product that has had work orders cannot be changed");
+                        throw new ConflictException("The GTIN of a product that has had work orders cannot be changed");
                 }
 
                 product.CustomerId = dto.CustomerId;
@@ -155,7 +160,7 @@ public class ProductService
                     CreatedAt = product.CreatedAt
                 };
             }, onParentMissing: () => null),
-            onParentMissing: () => throw new ArgumentException("Customer not found"));
+            onParentMissing: () => throw new InvalidRequestException("Customer not found"));
     }
 
     public async Task<bool> DeleteAsync(Guid id)
@@ -166,7 +171,7 @@ public class ProductService
             var product = await _context.Products.FirstAsync(e => e.Id == id);
 
             if (await _context.WorkOrders.AnyAsync(w => w.ProductId == id))
-                throw new ArgumentException("Product has work orders and cannot be deleted");
+                throw new ConflictException("Product has work orders and cannot be deleted");
 
             product.MarkDeleted();
             await _context.SaveChangesAsync();
@@ -178,13 +183,13 @@ public class ProductService
     {
         var exists = await _context.Products.AnyAsync(p => p.GTIN == gtin && p.Id != excludeProductId);
         if (exists)
-            throw new ArgumentException(DuplicateGtinMessage);
+            throw new ConflictException(DuplicateGtinMessage);
     }
 
     /// <summary>
     /// The GTIN check above can be stale when two requests carry the same GTIN (under different customers they hold
     /// different customer locks); the unique index then rejects the later write, which is answered like the sequential
-    /// duplicate (400) instead of failing with 500. The exception leaves the parent-lock transaction, which rolls back.
+    /// duplicate (409) instead of failing with 500. The exception leaves the parent-lock transaction, which rolls back.
     /// </summary>
     private async Task SaveAsync()
     {
@@ -194,7 +199,7 @@ public class ProductService
         }
         catch (DbUpdateException ex) when (_context.IsUniqueViolation<Product>(ex, nameof(Product.GTIN)))
         {
-            throw new ArgumentException(DuplicateGtinMessage, ex);
+            throw new ConflictException(DuplicateGtinMessage, ex);
         }
     }
 }

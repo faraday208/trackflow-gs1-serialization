@@ -50,7 +50,7 @@ public class SerializationControllerTests
     }
 
     [Fact]
-    public async Task Print_UnknownWorkOrder_Is400_WithTheMessage()
+    public async Task Print_UnknownWorkOrder_Is404_WithTheMessage()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -58,9 +58,8 @@ public class SerializationControllerTests
         var all = await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/print", null);
         var count = await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/print/3", null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, all.StatusCode);
-        Assert.Equal("Work order not found", await all.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.BadRequest, count.StatusCode);
+        Assert.Equal("Work order not found", await ProblemDetailAsync(all, HttpStatusCode.NotFound));
+        await AssertProblemAsync(count, HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -93,15 +92,14 @@ public class SerializationControllerTests
     }
 
     [Fact]
-    public async Task VerifyAll_UnknownWorkOrder_Is400()
+    public async Task VerifyAll_UnknownWorkOrder_Is404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/verify", null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Work order not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Work order not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     [Fact]
@@ -122,16 +120,14 @@ public class SerializationControllerTests
     }
 
     [Fact]
-    public async Task VerifySingle_UnknownSerial_Is200_WithNotFoundMessage()
+    public async Task VerifySingle_UnknownSerial_Is404_WithNotFoundMessage()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
-        var result = await (await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/verify-single", null))
-            .ExpectAsync<VerifyResult>(HttpStatusCode.OK);
+        var response = await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/verify-single", null);
 
-        Assert.False(result.Success);
-        Assert.Equal("Serial number not found", result.Message);
+        Assert.Equal("Serial number not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     [Fact]
@@ -166,16 +162,14 @@ public class SerializationControllerTests
     }
 
     [Fact]
-    public async Task RetryVerify_UnknownSerial_Is200_WithNotFoundMessage()
+    public async Task RetryVerify_UnknownSerial_Is404_WithNotFoundMessage()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
-        var result = await (await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/retry-verify", null))
-            .ExpectAsync<VerifyResult>(HttpStatusCode.OK);
+        var response = await client.PostAsync($"/api/serialization/{Guid.NewGuid()}/retry-verify", null);
 
-        Assert.False(result.Success);
-        Assert.Equal("Serial number not found", result.Message);
+        Assert.Equal("Serial number not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     // --- status ---
@@ -199,15 +193,14 @@ public class SerializationControllerTests
     }
 
     [Fact]
-    public async Task Status_UnknownWorkOrder_Is400()
+    public async Task Status_UnknownWorkOrder_Is404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync($"/api/serialization/{Guid.NewGuid()}/status");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Work order not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Work order not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     // --- data matrix and label ---

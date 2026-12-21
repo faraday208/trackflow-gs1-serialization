@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Shared.Enums;
 
 namespace Trackflow.Tests;
@@ -93,7 +94,7 @@ public class PrinterServiceTests
     {
         using var db = new TestDb();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Printer().PrintBatchAsync(Guid.NewGuid()));
+        var ex = await Assert.ThrowsAsync<NotFoundException>(() => db.Printer().PrintBatchAsync(Guid.NewGuid()));
         Assert.Equal("Work order not found", ex.Message);
     }
 
@@ -217,7 +218,7 @@ public class PrinterServiceTests
         Assert.True(await db.WorkOrders.DeleteAsync(wo.Id));
 
         var single = await db.Printer().PrintAsync(serialId);
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Printer().PrintBatchAsync(wo.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Printer().PrintBatchAsync(wo.Id));
 
         Assert.False(single.Success);
         Assert.Equal("Serial number not found", single.Message);

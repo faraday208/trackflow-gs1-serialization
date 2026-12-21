@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
 
@@ -16,6 +17,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ProductDto>>> GetAll()
     {
         var products = await _productService.GetAllAsync();
@@ -23,16 +25,19 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ProductDto>> GetById(Guid id)
     {
-        var product = await _productService.GetByIdAsync(id);
-        if (product == null)
-            return NotFound();
+        var product = await _productService.GetByIdAsync(id)
+            ?? throw new NotFoundException("Product not found");
 
         return Ok(product);
     }
 
     [HttpGet("customer/{customerId:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<List<ProductDto>>> GetByCustomerId(Guid customerId)
     {
         var products = await _productService.GetByCustomerIdAsync(customerId);
@@ -40,49 +45,37 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ProductDto>> Create(CreateProductDto dto)
     {
-        try
-        {
-            var product = await _productService.CreateAsync(dto);
-            return CreatedAtAction(nameof(GetById), new { id = product.Id }, product);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var product = await _productService.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = product.Id }, product);
     }
 
     [HttpPut("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ProductDto>> Update(Guid id, UpdateProductDto dto)
     {
-        try
-        {
-            var product = await _productService.UpdateAsync(id, dto);
-            if (product == null)
-                return NotFound();
-            return Ok(product);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var product = await _productService.UpdateAsync(id, dto)
+            ?? throw new NotFoundException("Product not found");
+
+        return Ok(product);
     }
 
     [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id)
     {
-        try
-        {
-            var result = await _productService.DeleteAsync(id);
-            if (!result)
-                return NotFound();
+        if (!await _productService.DeleteAsync(id))
+            throw new NotFoundException("Product not found");
 
-            return NoContent();
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        return NoContent();
     }
 }

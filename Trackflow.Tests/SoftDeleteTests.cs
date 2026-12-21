@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Domain.Entities;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
@@ -35,7 +36,7 @@ public class SoftDeleteTests
     {
         using var db = new TestDb();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Customers.DeleteAsync(TestDb.SeedCustomerId));
+        await Assert.ThrowsAsync<ConflictException>(() => db.Customers.DeleteAsync(TestDb.SeedCustomerId));
 
         Assert.NotNull(await db.Customers.GetByIdAsync(TestDb.SeedCustomerId));
     }
@@ -78,7 +79,7 @@ public class SoftDeleteTests
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(quantity: 5);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Products.DeleteAsync(TestDb.SeedProduct1Id));
+        await Assert.ThrowsAsync<ConflictException>(() => db.Products.DeleteAsync(TestDb.SeedProduct1Id));
         await db.WorkOrders.DeleteAsync(wo.Id);
         await db.WorkOrders.DeleteAsync(Guid.Parse("44444444-4444-4444-4444-444444444444")); // seed work order
 
@@ -119,14 +120,14 @@ public class SoftDeleteTests
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 5));
+        await Assert.ThrowsAsync<ConflictException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 5));
 
         await db.WorkOrders.DeleteAsync(wo.Id);
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 1));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 1));
         Assert.Contains("used or reserved", ex.Message);
         Assert.DoesNotContain(wo.Id.ToString(), ex.Message);
-        await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 3, serialStart: 10)); // partial overlap
+        await Assert.ThrowsAsync<ConflictException>(() => db.CreateWorkOrderAsync(quantity: 3, serialStart: 10)); // partial overlap
         Assert.Equal(0, await db.Context.SerialNumbers.CountAsync(s => s.WorkOrderId != wo.Id)); // nothing was created
     }
 
@@ -155,7 +156,7 @@ public class SoftDeleteTests
             new CreateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = NewGtin, Name = "P again" });
         Assert.NotEqual(oldProduct.Id, newProduct.Id);
 
-        await Assert.ThrowsAsync<ArgumentException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => db.CreateWorkOrderAsync(quantity: 10, serialStart: 1, productId: newProduct.Id));
         await db.CreateWorkOrderAsync(quantity: 10, serialStart: 11, productId: newProduct.Id);
     }

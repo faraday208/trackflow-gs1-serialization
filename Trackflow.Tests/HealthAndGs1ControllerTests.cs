@@ -182,7 +182,6 @@ public class HealthAndGs1ControllerTests
 
         var response = await client.PostAsJsonAsync("/api/gs1/parse", new ParseGS1Dto { Data = data });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync()));
+        await ApiTestHelpers.AssertProblemAsync(response, HttpStatusCode.BadRequest);
     }
 }

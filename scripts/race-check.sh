@@ -6,7 +6,7 @@
 # concurrency: for N iterations it creates demo data, fires a delete of the parent and a create of a child at the
 # same moment, and finally asks SQL Server for orphans (a live child whose parent is soft-deleted).
 # One more scenario covers the GTIN rule: a product's GTIN cannot change once it has had a work order.
-# Two scenarios cover the unique values: concurrent duplicates must be answered with 400 (never 5xx) and the database
+# Two scenarios cover the unique values: concurrent duplicates must be answered with 409 (never 5xx) and the database
 # must hold exactly one winner; SSCC allocation across work orders of one company must never collide.
 #
 # Scenarios (all run per iteration count):
@@ -15,7 +15,7 @@
 #   workorder  DELETE /api/workorders/{id}  against   POST /api/workorders/{id}/aggregate
 #   gtinchange PUT /api/products/{id} (new GTIN)  against   POST /api/workorders  (stored barcodes must match the product GTIN)
 #   duplicate  two POST /api/customers with the same GLN, and two POST /api/products with the same GTIN under two
-#              customers: exactly one 201 and one 400 each, no duplicate live GLN / GTIN
+#              customers: exactly one 201 and one 409 each, no duplicate live GLN / GTIN
 #   sscc       4 work orders of one customer (verified serials), POST .../aggregate on all four at once: all 200,
 #              every packing unit has a distinct, valid 18-digit SSCC
 #
@@ -33,7 +33,7 @@
 # database file read-only from that volume (the image is the one scripts/epcis-validate.sh pins). `-l <container>` also
 # counts "database is locked" lines in that API container's log since the run started. The API under test must run
 # with the demo limits off or raised (RATE_LIMIT_ENABLED=false, DEMO_ENABLED=false, large LIMIT_* values): the
-# rate limit and the work order caps would otherwise answer 429 / 400 to a load this size.
+# rate limit and the work order caps would otherwise answer 429 / 409 to a load this size.
 #
 # If the API is protected, export TRACKFLOW_API_KEY first; it is sent as the X-Api-Key header.
 #
@@ -200,7 +200,7 @@ race_sscc() {
       call sscc setup-verify POST "/api/serialization/$wid/verify" >/dev/null
     done
     # The camera simulation rejects units at random; a work order whose units were all rejected has nothing to
-    # aggregate (the API answers 400 by design), so it does not take part in the race
+    # aggregate (the API answers 409 by design), so it does not take part in the race
     if [ "${verified:-0}" -lt 1 ]; then
       verified=$(call sscc setup-status GET "/api/serialization/$wid/status" | jq -r '.verified // 0')
     fi
@@ -244,9 +244,9 @@ for scenario in $SCENARIOS; do
     duplicate)
       for label in create-customer-gln create-product-gtin; do
         won=$(grep -Fc "duplicate|$label|201" "$WORK/results.txt")
-        rejected=$(grep -Fc "duplicate|$label|400" "$WORK/results.txt")
+        rejected=$(grep -Fc "duplicate|$label|409" "$WORK/results.txt")
         if [ "$won" -ne "$N" ] || [ "$rejected" -ne "$N" ]; then
-          echo "duplicate $label: expected $N x 201 and $N x 400, got $won x 201 and $rejected x 400" >&2
+          echo "duplicate $label: expected $N x 201 and $N x 409, got $won x 201 and $rejected x 409" >&2
           unexpected=$((unexpected + 1))
         fi
       done ;;

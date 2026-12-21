@@ -4,6 +4,7 @@ using System.Text.Json;
 using Trackflow.API.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
 
@@ -287,7 +288,7 @@ public class ResourceLimitTests
     public async Task NoLimits_KeepTheBuiltInMaximumOf10000()
     {
         using var db = new TestDb();
-        var e = await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(10_001));
+        var e = await Assert.ThrowsAsync<InvalidRequestException>(() => db.CreateWorkOrderAsync(10_001));
         Assert.Equal("Quantity must be at most 10000", e.Message);
     }
 
@@ -298,14 +299,14 @@ public class ResourceLimitTests
         var limited = new WorkOrderService(db.Context, db.GS1, new WorkOrderLimits(MaxQuantity: 50));
         var request = new CreateWorkOrderDto { ProductId = TestDb.SeedProduct1Id, Quantity = 51, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1) };
 
-        var e = await Assert.ThrowsAsync<ArgumentException>(() => limited.CreateAsync(request));
+        var e = await Assert.ThrowsAsync<InvalidRequestException>(() => limited.CreateAsync(request));
         Assert.Equal("Quantity must be at most 50", e.Message);
         request.Quantity = 50;
         await limited.CreateAsync(request);
 
         var generous = new WorkOrderService(db.Context, db.GS1, new WorkOrderLimits(MaxQuantity: 50_000));
         request.Quantity = 10_001;
-        e = await Assert.ThrowsAsync<ArgumentException>(() => generous.CreateAsync(request));
+        e = await Assert.ThrowsAsync<InvalidRequestException>(() => generous.CreateAsync(request));
         Assert.Equal("Quantity must be at most 10000", e.Message);
     }
 
@@ -321,7 +322,7 @@ public class ResourceLimitTests
 
         var first = await limited.CreateAsync(Request(1));
         await limited.CreateAsync(Request(2));
-        var e = await Assert.ThrowsAsync<ArgumentException>(() => limited.CreateAsync(Request(3)));
+        var e = await Assert.ThrowsAsync<ConflictException>(() => limited.CreateAsync(Request(3)));
         Assert.Contains("limit of 3 work orders", e.Message);
 
         Assert.True(await limited.DeleteAsync(first.Id));
@@ -344,7 +345,7 @@ public class ResourceLimitTests
         Assert.True(await limited.DeleteAsync(second.Id));
 
         // nothing is live any more, but 20 serials are still stored: 10 more would pass 25
-        var e = await Assert.ThrowsAsync<ArgumentException>(() => limited.CreateAsync(Request(200)));
+        var e = await Assert.ThrowsAsync<ConflictException>(() => limited.CreateAsync(Request(200)));
         Assert.Contains("storage limit of 25", e.Message);
         Assert.Equal(20, await db.Context.SerialNumbers.IgnoreQueryFilters().CountAsync());
         await limited.CreateAsync(new CreateWorkOrderDto
@@ -354,7 +355,7 @@ public class ResourceLimitTests
     }
 
     [Fact]
-    public async Task ConfiguredLimits_AnswerBadRequestWithAClearMessage()
+    public async Task ConfiguredLimits_AnswerWithAClearMessage()
     {
         using var factory = new ConfiguredApiFactory(new()
         {
@@ -369,8 +370,7 @@ public class ResourceLimitTests
         {
             ProductId = product.Id, Quantity = 21, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1)
         });
-        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
-        Assert.Contains("Quantity must be at most 20", await tooMany.Content.ReadAsStringAsync());
+        Assert.Contains("Quantity must be at most 20", await ApiTestHelpers.ProblemDetailAsync(tooMany, HttpStatusCode.BadRequest));
 
         await ApiTestHelpers.CreateWorkOrderAsync(client, product.Id, quantity: 20, serialStart: 1);
         await ApiTestHelpers.CreateWorkOrderAsync(client, product.Id, quantity: 20, serialStart: 100);
@@ -378,8 +378,7 @@ public class ResourceLimitTests
         {
             ProductId = product.Id, Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = 500
         });
-        Assert.Equal(HttpStatusCode.BadRequest, full.StatusCode);
-        Assert.Contains("limit of 3 work orders", await full.Content.ReadAsStringAsync());
+        Assert.Contains("limit of 3 work orders", await ApiTestHelpers.ProblemDetailAsync(full, HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -398,7 +397,7 @@ public class ResourceLimitTests
 
         Assert.Equal(5, responses.Count(r => r.StatusCode == HttpStatusCode.Created)); // 6 minus the model seed work order
         Assert.All(responses.Where(r => r.StatusCode != HttpStatusCode.Created),
-            r => Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode));
+            r => Assert.Equal(HttpStatusCode.Conflict, r.StatusCode));
         var live = await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders");
         Assert.Equal(6, live!.Count);
     }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Shared.Enums;
 
 namespace Trackflow.Tests;
@@ -19,7 +20,7 @@ public class PLCServiceTests
     {
         using var db = new TestDb();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().StartProductionAsync(Guid.NewGuid()));
+        var ex = await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().StartProductionAsync(Guid.NewGuid()));
         Assert.Equal("Work order not found", ex.Message);
     }
 
@@ -75,8 +76,8 @@ public class PLCServiceTests
         var wo = await db.CreateWorkOrderAsync(1);
         Assert.True(await db.WorkOrders.DeleteAsync(wo.Id));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().StartProductionAsync(wo.Id));
-        Assert.False((await db.Plc().GetStatusAsync(wo.Id)).IsRunning);
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().StartProductionAsync(wo.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().GetStatusAsync(wo.Id));
     }
 
     // --- Stop ---
@@ -86,7 +87,7 @@ public class PLCServiceTests
     {
         using var db = new TestDb();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().StopProductionAsync(Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().StopProductionAsync(Guid.NewGuid()));
     }
 
     [Fact]
@@ -157,29 +158,32 @@ public class PLCServiceTests
     }
 
     [Fact]
-    public async Task GetStatus_UnknownWorkOrder_AnswersNotStarted_InsteadOfNotFound()
+    public async Task GetStatus_UnknownOrDeletedWorkOrder_ThrowsNotFound_ExistingOneIsNotRunning()
     {
         using var db = new TestDb();
-        var id = Guid.NewGuid();
+        var wo = await db.CreateWorkOrderAsync(1);
 
-        var status = await db.Plc().GetStatusAsync(id);
-
-        Assert.Equal(id, status.WorkOrderId);
+        var status = await db.Plc().GetStatusAsync(wo.Id);
+        Assert.Equal(wo.Id, status.WorkOrderId);
         Assert.False(status.IsRunning);
+
+        await db.WorkOrders.DeleteAsync(wo.Id);
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().GetStatusAsync(wo.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().GetStatusAsync(Guid.NewGuid()));
     }
 
     // --- Pallet complete ---
 
     [Fact]
-    public async Task PalletComplete_UnknownPallet_ReturnsFalse()
+    public async Task PalletComplete_UnknownPallet_ThrowsNotFound()
     {
         using var db = new TestDb();
 
-        Assert.False(await db.Plc().PalletCompleteSignalAsync(Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().PalletCompleteSignalAsync(Guid.NewGuid()));
     }
 
     [Fact]
-    public async Task PalletComplete_Pallet_ReturnsTrue_ButABoxDoesNotCount()
+    public async Task PalletComplete_Pallet_ReturnsTrue_ButABoxIsNotFound()
     {
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(4, boxCapacity: 2, palletCapacity: 2);
@@ -190,7 +194,7 @@ public class PLCServiceTests
         var box = units.First(u => u.Type == PackingUnitType.Box);
 
         Assert.True(await db.Plc().PalletCompleteSignalAsync(pallet.Id));
-        Assert.False(await db.Plc().PalletCompleteSignalAsync(box.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().PalletCompleteSignalAsync(box.Id));
     }
 
     [Fact]
@@ -203,7 +207,7 @@ public class PLCServiceTests
         var pallet = await db.Context.PackingUnits.SingleAsync(p => p.WorkOrderId == wo.Id && p.Type == PackingUnitType.Pallet);
         Assert.True(await db.WorkOrders.ResetWorkOrderAsync(wo.Id));
 
-        Assert.False(await db.Plc().PalletCompleteSignalAsync(pallet.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().PalletCompleteSignalAsync(pallet.Id));
     }
 
     // --- Production statistics ---
@@ -215,8 +219,8 @@ public class PLCServiceTests
         var wo = await db.CreateWorkOrderAsync(1);
         await db.WorkOrders.DeleteAsync(wo.Id);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().GetProductionStatusAsync(Guid.NewGuid()));
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().GetProductionStatusAsync(wo.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().GetProductionStatusAsync(Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Plc().GetProductionStatusAsync(wo.Id));
     }
 
     [Fact]
@@ -275,7 +279,7 @@ public class PLCServiceTests
         var wo = await db.CreateWorkOrderAsync(1);
         Assert.True(await db.WorkOrders.UpdateStatusAsync(wo.Id, finished));
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().StartProductionAsync(wo.Id));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => db.Plc().StartProductionAsync(wo.Id));
 
         Assert.Contains(finished.ToString(), ex.Message);
         Assert.Equal(finished, await WorkOrderStatusAsync(db, wo.Id));

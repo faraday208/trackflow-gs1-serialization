@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
@@ -9,6 +10,8 @@ namespace Trackflow.API.Controllers;
 [Route("api/[controller]")]
 public class SerializationController : ControllerBase
 {
+    private const string SerialNotFound = "Serial number not found";
+
     private readonly PrinterService _printerService;
     private readonly CameraService _cameraService;
     private readonly PLCService _plcService;
@@ -30,57 +33,44 @@ public class SerializationController : ControllerBase
     /// Prints all generated serials of a work order
     /// </summary>
     [HttpPost("{workOrderId:guid}/print")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PrintBatchResult>> PrintAll(Guid workOrderId)
     {
-        try
-        {
-            var result = await _printerService.PrintBatchAsync(workOrderId);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _printerService.PrintBatchAsync(workOrderId);
+        return Ok(result);
     }
 
     /// <summary>
     /// Prints a given number of serials of a work order
     /// </summary>
     [HttpPost("{workOrderId:guid}/print/{count:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PrintBatchResult>> PrintCount(Guid workOrderId, int count)
     {
-        try
-        {
-            var result = await _printerService.PrintBatchAsync(workOrderId, count);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _printerService.PrintBatchAsync(workOrderId, count);
+        return Ok(result);
     }
 
     /// <summary>
     /// Verifies all printed serials of a work order
     /// </summary>
     [HttpPost("{workOrderId:guid}/verify")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<VerifyBatchResult>> VerifyAll(Guid workOrderId)
     {
-        try
-        {
-            var result = await _cameraService.VerifyBatchAsync(workOrderId);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _cameraService.VerifyBatchAsync(workOrderId);
+        return Ok(result);
     }
 
     /// <summary>
     /// Verifies a single serial number
     /// </summary>
     [HttpPost("{serialId:guid}/verify-single")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<VerifyResult>> VerifySingle(Guid serialId)
     {
         var result = await _cameraService.VerifyAsync(serialId);
@@ -91,6 +81,8 @@ public class SerializationController : ControllerBase
     /// Re-verifies a rejected serial (manual check)
     /// </summary>
     [HttpPost("{serialId:guid}/retry-verify")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<VerifyResult>> RetryVerify(Guid serialId)
     {
         var result = await _cameraService.RetryVerifyAsync(serialId);
@@ -101,17 +93,12 @@ public class SerializationController : ControllerBase
     /// Gets the production status statistics
     /// </summary>
     [HttpGet("{workOrderId:guid}/status")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ProductionStatus>> GetStatus(Guid workOrderId)
     {
-        try
-        {
-            var result = await _plcService.GetProductionStatusAsync(workOrderId);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _plcService.GetProductionStatusAsync(workOrderId);
+        return Ok(result);
     }
 
     /// <summary>
@@ -122,14 +109,14 @@ public class SerializationController : ControllerBase
     [HttpGet("{serialId:guid}/datamatrix")]
     [Produces("image/svg+xml")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "image/svg+xml")]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDataMatrix(
         Guid serialId, [FromQuery] int moduleSize = GS1DataMatrixGenerator.DefaultModuleSize)
     {
         moduleSize = Math.Clamp(moduleSize, GS1DataMatrixGenerator.MinModuleSize, GS1DataMatrixGenerator.MaxModuleSize);
         var svg = await _dataMatrixService.GetSvgAsync(serialId, moduleSize);
         if (svg == null)
-            return NotFound();
+            throw new NotFoundException(SerialNotFound);
 
         return Content(svg, "image/svg+xml");
     }
@@ -142,12 +129,12 @@ public class SerializationController : ControllerBase
     [HttpGet("{serialId:guid}/label.zpl")]
     [Produces("text/plain")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLabelZpl(Guid serialId)
     {
         var zpl = await _dataMatrixService.GetZplAsync(serialId);
         if (zpl == null)
-            return NotFound();
+            throw new NotFoundException(SerialNotFound);
 
         return Content(zpl, "text/plain");
     }

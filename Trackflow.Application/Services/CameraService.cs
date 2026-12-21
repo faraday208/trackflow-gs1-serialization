@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Trackflow.Application.Exceptions;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
 using Trackflow.Shared.DTOs;
@@ -29,20 +30,14 @@ public class CameraService
     /// <summary>
     /// Verifies a single serial number
     /// </summary>
+    /// <exception cref="NotFoundException">The serial number does not exist</exception>
     public async Task<VerifyResult> VerifyAsync(Guid serialNumberId, DateTime? inspectedAt = null)
     {
         var serial = await _context.SerialNumbers
             .FirstOrDefaultAsync(s => s.Id == serialNumberId);
 
         if (serial == null)
-        {
-            return new VerifyResult
-            {
-                SerialNumberId = serialNumberId,
-                Success = false,
-                Message = "Serial number not found"
-            };
-        }
+            throw new NotFoundException("Serial number not found");
 
         if (serial.Status != SerialNumberStatus.Printed)
         {
@@ -127,7 +122,7 @@ public class CameraService
             .FirstOrDefaultAsync(w => w.Id == workOrderId);
 
         if (workOrder == null)
-            throw new ArgumentException("Work order not found");
+            throw new NotFoundException("Work order not found");
 
         // Take only serials in Printed status
         var serialsToVerify = workOrder.SerialNumbers
@@ -166,20 +161,14 @@ public class CameraService
     /// <summary>
     /// Re-verifies a rejected serial (manual check). Fails when the stored barcode is malformed.
     /// </summary>
+    /// <exception cref="NotFoundException">The serial number does not exist</exception>
     public async Task<VerifyResult> RetryVerifyAsync(Guid serialNumberId)
     {
         var serial = await _context.SerialNumbers
             .FirstOrDefaultAsync(s => s.Id == serialNumberId);
 
         if (serial == null)
-        {
-            return new VerifyResult
-            {
-                SerialNumberId = serialNumberId,
-                Success = false,
-                Message = "Serial number not found"
-            };
-        }
+            throw new NotFoundException("Serial number not found");
 
         if (serial.Status != SerialNumberStatus.Rejected)
         {

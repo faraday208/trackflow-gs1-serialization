@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 using Trackflow.Infrastructure.Data;
 using Trackflow.Shared.DTOs;
@@ -58,7 +59,7 @@ public class ConcurrentDuplicateTests
             await new CustomerService(winner, db.GS1).CreateAsync(new CreateCustomerDto { CompanyName = "winner", GLN = Gln });
         }));
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
             new CustomerService(loserContext, db.GS1).CreateAsync(new CreateCustomerDto { CompanyName = "loser", GLN = Gln }));
 
         Assert.Equal("A customer with this GLN already exists", ex.Message);
@@ -77,7 +78,7 @@ public class ConcurrentDuplicateTests
             await new CustomerService(winner, db.GS1).CreateAsync(new CreateCustomerDto { CompanyName = "winner", GLN = Gln });
         }));
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
             new CustomerService(loserContext, db.GS1).UpdateAsync(id, new UpdateCustomerDto { CompanyName = "loser", GLN = Gln }));
 
         Assert.Equal("A customer with this GLN already exists", ex.Message);
@@ -91,7 +92,7 @@ public class ConcurrentDuplicateTests
         var otherCustomer = await NewCustomerAsync(db, Gln);
         using var loserContext = db.NewContext(new BeforeFirstSave(ctx => InsertProductAsync(ctx, otherCustomer, Gtin14)));
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
             new ProductService(loserContext, db.GS1).CreateAsync(
                 new CreateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = Gtin, Name = "loser" }));
 
@@ -109,7 +110,7 @@ public class ConcurrentDuplicateTests
         using var loserContext = db.NewContext(new BeforeFirstSave(ctx => InsertProductAsync(ctx, otherCustomer, Gtin14)));
 
         // Product 2 of the seed data has never had a work order, so its GTIN may change
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
             new ProductService(loserContext, db.GS1).UpdateAsync(
                 TestDb.SeedProduct2Id,
                 new UpdateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = Gtin, Name = "loser" }));

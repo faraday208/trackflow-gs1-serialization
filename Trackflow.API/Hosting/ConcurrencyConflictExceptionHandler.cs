@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Trackflow.Infrastructure.Data;
 
-namespace Trackflow.API;
+namespace Trackflow.API.Hosting;
 
 /// <summary>
 /// Turns a <see cref="ConcurrencyConflictException"/> (a request that lost a race and ran out of internal retries)

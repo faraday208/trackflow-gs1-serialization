@@ -3,6 +3,21 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+- **Breaking: one error contract for the whole API.** Every error response is now RFC 7807 `application/problem+json` with `status`, `title` and `detail`. Business-rule failures used to answer plain text (`BadRequest(ex.Message)`); clients that read the body as text must read `detail` instead. Model binding errors (malformed JSON) also carry a `detail` now.
+- **Breaking: status codes follow the failure, not the endpoint.** `400` means the request itself is invalid (bad GTIN/GLN, quantity of 0, empty box, undefined status, GS1 parse error, a resource named in the body that does not exist: product of an unknown customer, work order of an unknown product, unknown serial or box ids). `404` means the resource addressed by the route does not exist. `409` means a valid request that conflicts with the current state. Moved from `400` to `409`: duplicate GLN or GTIN, deleting a customer that has products or a product that has work orders, changing the GTIN of a product that has work orders, starting production on a completed or cancelled work order, aggregation with no verified serials, serials or boxes that are not eligible or already packed, an overlapping serial range, an exhausted SSCC reference space, a customer GLN that cannot yield an SSCC prefix, the configured work order and storage limits. Moved from `400` to `404`: print, print with count, verify, aggregate, boxes, pallets, PLC start and stop and serialization status of an unknown work order. `GET /api/products/customer/{customerId}` answered `200` with an empty list for an unknown customer and answers `404` now.
+- **Breaking: four endpoints no longer answer `200` for an unknown id.** `POST /api/serialization/{id}/verify-single` and `/retry-verify` returned `200` with `success: false` and the message "Serial number not found"; `GET /api/plc/{id}/status` returned `200` with "Production has not been started" for any id; `POST /api/plc/pallet/{id}/complete` returned `200` with `false` for an unknown pallet (and for a box id). All four answer `404` now. `POST /api/plc/pallet/{id}/complete` returns `true` or `404`.
+- **Breaking: `POST /api/workorders/{id}/boxes` and `/pallets` answer `201` instead of `200`.** There is no `Location` header because there is no endpoint for a single packing unit.
+- The services report these failures with `NotFoundException`, `InvalidRequestException` and `ConflictException` (`Trackflow.Application.Exceptions`) instead of `ArgumentException`; one global MVC exception filter (`ApplicationExceptionFilter`) turns them into the response and the controllers no longer catch anything. The filter handles them inside MVC, so routine 404 / 409 / 400 answers are not logged as unhandled exceptions by the exception handler middleware; real 500s still are. An `ArgumentException` from a coding error is not mapped and stays a `500` without its message.
+- Application errors are built with the framework's `ProblemDetailsFactory`, so they carry the same members (`type`, `title`, `status`, `detail`, `traceId`) as the framework's validation errors.
+- Answers that had no body (unmatched route, an id that is not a GUID, 405) are now `application/problem+json` too (`UseStatusCodePages` through the ProblemDetails service, with a `detail`).
+- A box or pallet request that names ids that do not exist in the work order answers `400`; ids that exist but are not eligible (not verified, already packed) answer `409`. Listing an id twice answers `400`.
+- Swagger documents the success and error codes of every action, with `application/problem+json` for errors.
+- `scripts/demo.sh` prints the problem details of a failed call before it stops (`curl --fail-with-body`, curl 7.76 or newer).
+- `ConcurrencyConflictExceptionHandler` moved to the `Trackflow.API.Hosting` namespace, next to the other handlers.
+
 ## [1.5.0] - 2026-12-21
 
 ### Added

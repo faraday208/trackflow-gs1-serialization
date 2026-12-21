@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 
 namespace Trackflow.API.Controllers;
@@ -23,12 +24,12 @@ public class PackingUnitsController : ControllerBase
     [HttpGet("{id:guid}/label.zpl")]
     [Produces("text/plain")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLabelZpl(Guid id)
     {
         var zpl = await _aggregationService.GetLabelZplAsync(id);
         if (zpl == null)
-            return NotFound();
+            throw new NotFoundException("Packing unit not found");
 
         return Content(zpl, "text/plain");
     }

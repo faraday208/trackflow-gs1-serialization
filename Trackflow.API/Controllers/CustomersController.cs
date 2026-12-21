@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
@@ -19,6 +20,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<CustomerDto>>> GetAll()
     {
         var customers = await _customerService.GetAllAsync();
@@ -26,64 +28,53 @@ public class CustomersController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CustomerDto>> GetById(Guid id)
     {
-        var customer = await _customerService.GetByIdAsync(id);
-        if (customer == null)
-            return NotFound();
+        var customer = await _customerService.GetByIdAsync(id)
+            ?? throw new NotFoundException("Customer not found");
 
         return Ok(customer);
     }
 
     [HttpPost]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CustomerDto>> Create(CreateCustomerDto dto)
     {
-        try
-        {
-            var customer = await _customerService.CreateAsync(dto);
-            return CreatedAtAction(nameof(GetById), new { id = customer.Id }, customer);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var customer = await _customerService.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = customer.Id }, customer);
     }
 
     [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id)
     {
-        try
-        {
-            var result = await _customerService.DeleteAsync(id);
-            if (!result)
-                return NotFound();
+        if (!await _customerService.DeleteAsync(id))
+            throw new NotFoundException("Customer not found");
 
-            return NoContent();
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        return NoContent();
     }
 
     [HttpPut("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CustomerDto>> Update(Guid id, UpdateCustomerDto dto)
     {
-        try
-        {
-            var customer = await _customerService.UpdateAsync(id, dto);
-            if (customer == null)
-                return NotFound();
+        var customer = await _customerService.UpdateAsync(id, dto)
+            ?? throw new NotFoundException("Customer not found");
 
-            return Ok(customer);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        return Ok(customer);
     }
 
     [HttpGet("generate-gln")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<object> GenerateGLN()
     {
         var gln = _gs1Service.GenerateGLN();

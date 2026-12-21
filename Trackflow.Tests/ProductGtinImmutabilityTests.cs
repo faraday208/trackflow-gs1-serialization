@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
 
@@ -26,7 +27,7 @@ public class ProductGtinImmutabilityTests
         using var db = new TestDb();
         await db.CreateWorkOrderAsync(quantity: 5);
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => db.Products.UpdateAsync(TestDb.SeedProduct1Id, Update(OtherGtin, "Renamed")));
 
         Assert.Equal(Message, ex.Message);
@@ -42,7 +43,7 @@ public class ProductGtinImmutabilityTests
         await db.WorkOrders.DeleteAsync(wo.Id);
         await db.WorkOrders.DeleteAsync(Guid.Parse("44444444-4444-4444-4444-444444444444")); // seed work order
 
-        await Assert.ThrowsAsync<ArgumentException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => db.Products.UpdateAsync(TestDb.SeedProduct1Id, Update(OtherGtin)));
 
         Assert.Equal(SeedGtin, await StoredGtinAsync(db));
@@ -90,7 +91,7 @@ public class ProductGtinImmutabilityTests
     {
         using var db = new TestDb();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => db.Products.UpdateAsync(TestDb.SeedProduct1Id, Update("08690000000029")));
 
         Assert.Equal("A product with this GTIN already exists", ex.Message);
@@ -111,7 +112,7 @@ public class ProductGtinImmutabilityTests
             SerialStart = 1, BoxCapacity = 2, PalletCapacity = 2
         });
 
-        await Assert.ThrowsAsync<ArgumentException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => db.Products.UpdateAsync(TestDb.SeedProduct1Id, Update(OtherGtin)));
 
         Assert.Equal(SeedGtin, await StoredGtinAsync(db));

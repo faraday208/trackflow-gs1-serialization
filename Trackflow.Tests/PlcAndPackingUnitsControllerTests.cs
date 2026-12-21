@@ -28,15 +28,14 @@ public class PlcAndPackingUnitsControllerTests
     }
 
     [Fact]
-    public async Task Start_UnknownWorkOrder_Is400()
+    public async Task Start_UnknownWorkOrder_Is404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.PostAsync($"/api/plc/{Guid.NewGuid()}/start", null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Work order not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Work order not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     [Fact]
@@ -58,7 +57,7 @@ public class PlcAndPackingUnitsControllerTests
     }
 
     [Fact]
-    public async Task Stop_WithoutStart_Is200_AlreadyStopped_AndUnknownWorkOrderIs400()
+    public async Task Stop_WithoutStart_Is200_AlreadyStopped_AndUnknownWorkOrderIs404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -68,26 +67,27 @@ public class PlcAndPackingUnitsControllerTests
         var unknown = await client.PostAsync($"/api/plc/{Guid.NewGuid()}/stop", null);
 
         Assert.Equal("Production is already stopped", idle.Message);
-        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
-        Assert.Equal("Work order not found", await unknown.Content.ReadAsStringAsync());
+        Assert.Equal("Work order not found", await ProblemDetailAsync(unknown, HttpStatusCode.NotFound));
     }
 
     [Fact]
-    public async Task Status_BeforeStart_IsNotRunning_AndIsAnswered200EvenForUnknownIds()
+    public async Task Status_BeforeStart_IsNotRunning_AndUnknownWorkOrderIs404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
-        var unknownId = Guid.NewGuid();
+        var wo = await CreateWorkOrderAsync(client, SeedProduct1Id, quantity: 1);
 
-        var status = await (await client.GetAsync($"/api/plc/{unknownId}/status")).ExpectAsync<PLCStatus>(HttpStatusCode.OK);
+        var status = await (await client.GetAsync($"/api/plc/{wo.Id}/status")).ExpectAsync<PLCStatus>(HttpStatusCode.OK);
+        var unknown = await client.GetAsync($"/api/plc/{Guid.NewGuid()}/status");
 
-        Assert.Equal(unknownId, status.WorkOrderId);
+        Assert.Equal(wo.Id, status.WorkOrderId);
         Assert.False(status.IsRunning);
         Assert.Equal("Production has not been started", status.Message);
+        Assert.Equal("Work order not found", await ProblemDetailAsync(unknown, HttpStatusCode.NotFound));
     }
 
     [Fact]
-    public async Task PalletComplete_ForUnknownId_Is200_False_AndForBoxFalse_ForPalletTrue()
+    public async Task PalletComplete_ForPalletIs200_ForBoxOrUnknownIdIs404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -97,12 +97,12 @@ public class PlcAndPackingUnitsControllerTests
         var pallet = (await DetailAsync(client, wo.Id)).PackingUnits.Single();
         var box = pallet.Children.First();
 
-        var unknown = await (await client.PostAsync($"/api/plc/pallet/{Guid.NewGuid()}/complete", null)).ExpectAsync<bool>(HttpStatusCode.OK);
-        var boxResult = await (await client.PostAsync($"/api/plc/pallet/{box.Id}/complete", null)).ExpectAsync<bool>(HttpStatusCode.OK);
+        var unknown = await client.PostAsync($"/api/plc/pallet/{Guid.NewGuid()}/complete", null);
+        var boxResult = await client.PostAsync($"/api/plc/pallet/{box.Id}/complete", null);
         var palletResult = await (await client.PostAsync($"/api/plc/pallet/{pallet.Id}/complete", null)).ExpectAsync<bool>(HttpStatusCode.OK);
 
-        Assert.False(unknown);
-        Assert.False(boxResult);
+        Assert.Equal("Pallet not found", await ProblemDetailAsync(unknown, HttpStatusCode.NotFound));
+        Assert.Equal("Pallet not found", await ProblemDetailAsync(boxResult, HttpStatusCode.NotFound));
         Assert.True(palletResult);
     }
 

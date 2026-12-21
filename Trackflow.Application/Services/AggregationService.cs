@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
@@ -44,7 +45,7 @@ public class AggregationService
                 .ToList();
 
             if (availableSerials.Count == 0)
-                throw new ArgumentException("No verified serial numbers found for aggregation. Print and verify the serials first.");
+                throw new ConflictException("No verified serial numbers found for aggregation. Print and verify the serials first.");
 
             // Clear the existing aggregation (reset aggregated serials)
             foreach (var serial in workOrder.SerialNumbers.Where(s => s.Status == SerialNumberStatus.Aggregated))
@@ -128,7 +129,7 @@ public class AggregationService
                 BoxCapacity = workOrder.BoxCapacity,
                 PalletCapacity = workOrder.PalletCapacity
             };
-        }, onParentMissing: () => throw new ArgumentException("Work order not found"));
+        }, onParentMissing: () => throw new NotFoundException("Work order not found"));
     }
 
     /// <summary>
@@ -137,7 +138,9 @@ public class AggregationService
     public async Task<PackingUnitDto> CreateBoxAsync(Guid workOrderId, List<Guid> serialNumberIds)
     {
         if (serialNumberIds == null || serialNumberIds.Count == 0)
-            throw new ArgumentException("A box needs at least one serial number");
+            throw new InvalidRequestException("A box needs at least one serial number");
+        if (serialNumberIds.Distinct().Count() != serialNumberIds.Count)
+            throw new InvalidRequestException("A serial number can be listed only once");
 
         // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
         return await _context.WithParentLockAsync<WorkOrder, PackingUnitDto>(workOrderId, async () =>
@@ -156,7 +159,15 @@ public class AggregationService
                 .ToListAsync();
 
             if (serials.Count != serialNumberIds.Count)
-                throw new ArgumentException("Some serial numbers are not eligible. Only verified (Verified) and not yet aggregated serials can be selected.");
+            {
+                // An id that is no serial of this work order is a bad reference (400); a serial that exists but is not
+                // Verified or already sits in a box conflicts with its current state (409)
+                var existing = await _context.SerialNumbers.CountAsync(s => serialNumberIds.Contains(s.Id) && s.WorkOrderId == workOrderId);
+                if (existing != serialNumberIds.Count)
+                    throw new InvalidRequestException("Some serial numbers do not exist in this work order");
+
+                throw new ConflictException("Some serial numbers are not eligible. Only verified (Verified) and not yet aggregated serials can be selected.");
+            }
 
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
             var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1));
@@ -185,7 +196,7 @@ public class AggregationService
                 SSCC = box.SSCC,
                 ItemCount = serials.Count
             };
-        }, onParentMissing: () => throw new ArgumentException("Work order not found"));
+        }, onParentMissing: () => throw new NotFoundException("Work order not found"));
     }
 
     /// <summary>
@@ -194,7 +205,9 @@ public class AggregationService
     public async Task<PackingUnitDto> CreatePalletAsync(Guid workOrderId, List<Guid> boxIds)
     {
         if (boxIds == null || boxIds.Count == 0)
-            throw new ArgumentException("A pallet needs at least one box");
+            throw new InvalidRequestException("A pallet needs at least one box");
+        if (boxIds.Distinct().Count() != boxIds.Count)
+            throw new InvalidRequestException("A box can be listed only once");
 
         // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
         return await _context.WithParentLockAsync<WorkOrder, PackingUnitDto>(workOrderId, async () =>
@@ -209,7 +222,15 @@ public class AggregationService
                 .ToListAsync();
 
             if (boxes.Count != boxIds.Count)
-                throw new ArgumentException("Some boxes are not available");
+            {
+                // An id that is no box of this work order is a bad reference (400); a box that already sits on a pallet
+                // conflicts with its current state (409)
+                var existing = await _context.PackingUnits.CountAsync(p => boxIds.Contains(p.Id) && p.WorkOrderId == workOrderId && p.Type == PackingUnitType.Box);
+                if (existing != boxIds.Count)
+                    throw new InvalidRequestException("Some boxes do not exist in this work order");
+
+                throw new ConflictException("Some boxes are not available");
+            }
 
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
             var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1));
@@ -237,7 +258,7 @@ public class AggregationService
                 SSCC = pallet.SSCC,
                 ItemCount = boxes.Count
             };
-        }, onParentMissing: () => throw new ArgumentException("Work order not found"));
+        }, onParentMissing: () => throw new NotFoundException("Work order not found"));
     }
 
     /// <summary>
@@ -275,7 +296,7 @@ public class AggregationService
     private static string GetCompanyPrefix(string gln)
     {
         if (string.IsNullOrEmpty(gln) || gln.Length < 7 || !gln[..7].All(char.IsAsciiDigit))
-            throw new ArgumentException("Customer GLN must start with at least 7 digits to derive an SSCC company prefix");
+            throw new ConflictException("Customer GLN must start with at least 7 digits to derive an SSCC company prefix");
 
         return gln[..7];
     }
@@ -292,7 +313,7 @@ public class AggregationService
     /// </para>
     /// Must run inside the caller's transaction (all callers hold the work order lock, which provides one).
     /// </summary>
-    /// <exception cref="ArgumentException">The serial reference space of the prefix cannot hold <paramref name="count"/> more references.</exception>
+    /// <exception cref="ConflictException">The serial reference space of the prefix cannot hold <paramref name="count"/> more references.</exception>
     private async Task<int> ReserveSerialReferencesAsync(string companyPrefix, int count)
     {
         if (_context.Database.CurrentTransaction == null)
@@ -328,7 +349,7 @@ public class AggregationService
             }
 
             if (current.Value + count > firstBeyondCapacity)
-                throw new ArgumentException(
+                throw new ConflictException(
                     $"The SSCC serial references of company prefix {companyPrefix} are exhausted: " +
                     $"{count} needed, {firstBeyondCapacity - current.Value} left");
             // else: another request advanced the counter between our UPDATE and the read; try the UPDATE again

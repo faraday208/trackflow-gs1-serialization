@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Trackflow.Application.Exceptions;
 using Trackflow.Infrastructure.Data;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
@@ -36,10 +37,10 @@ public class PLCService
             .FirstOrDefaultAsync(w => w.Id == workOrderId);
 
         if (workOrder == null)
-            throw new ArgumentException("Work order not found");
+            throw new NotFoundException("Work order not found");
 
         if (workOrder.Status is WorkOrderStatus.Completed or WorkOrderStatus.Cancelled)
-            throw new ArgumentException($"Production cannot be started: the work order is {workOrder.Status}");
+            throw new ConflictException($"Production cannot be started: the work order is {workOrder.Status}");
 
         lock (_lock)
         {
@@ -80,7 +81,7 @@ public class PLCService
             .FirstOrDefaultAsync(w => w.Id == workOrderId);
 
         if (workOrder == null)
-            throw new ArgumentException("Work order not found");
+            throw new NotFoundException("Work order not found");
 
         lock (_lock)
         {
@@ -109,27 +110,32 @@ public class PLCService
     /// <summary>
     /// Gets the PLC status
     /// </summary>
-    public Task<PLCStatus> GetStatusAsync(Guid workOrderId)
+    /// <exception cref="NotFoundException">The work order does not exist</exception>
+    public async Task<PLCStatus> GetStatusAsync(Guid workOrderId)
     {
+        if (!await _context.WorkOrders.AnyAsync(w => w.Id == workOrderId))
+            throw new NotFoundException("Work order not found");
+
         lock (_lock)
         {
             if (_plcStates.TryGetValue(workOrderId, out var status))
             {
-                return Task.FromResult(status);
+                return status;
             }
 
-            return Task.FromResult(new PLCStatus
+            return new PLCStatus
             {
                 WorkOrderId = workOrderId,
                 IsRunning = false,
                 Message = "Production has not been started"
-            });
+            };
         }
     }
 
     /// <summary>
     /// Pallet complete signal
     /// </summary>
+    /// <exception cref="NotFoundException">The pallet does not exist</exception>
     public async Task<bool> PalletCompleteSignalAsync(Guid palletId)
     {
         var pallet = await _context.PackingUnits
@@ -139,7 +145,7 @@ public class PLCService
         if (pallet == null)
         {
             _logger.LogWarning("PLC: Pallet not found: {PalletId}", palletId);
-            return false;
+            throw new NotFoundException("Pallet not found");
         }
 
         _logger.LogInformation("PLC: Pallet complete signal - Pallet: {PalletId}, SSCC: {SSCC}, Work order: {WorkOrderId}",
@@ -159,7 +165,7 @@ public class PLCService
             .FirstOrDefaultAsync(w => w.Id == workOrderId);
 
         if (workOrder == null)
-            throw new ArgumentException("Work order not found");
+            throw new NotFoundException("Work order not found");
 
         var serials = workOrder.SerialNumbers;
         var isRunning = false;

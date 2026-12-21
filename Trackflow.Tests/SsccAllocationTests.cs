@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
 using Trackflow.Domain.Entities;
@@ -149,7 +150,7 @@ public class SsccAllocationTests
         db.Context.SsccCounters.Add(new SsccCounter { CompanyPrefix = SeedPrefix, NextReference = SSCCGenerator.MaxSerialReference - 1 }); // 2 left, 3 needed
         await db.Context.SaveChangesAsync();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.AggregateWorkOrderAsync(wo));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => db.Aggregation.AggregateWorkOrderAsync(wo));
 
         Assert.Contains("exhausted", ex.Message);
         Assert.Contains("3 needed, 2 left", ex.Message);
@@ -174,7 +175,7 @@ public class SsccAllocationTests
         Assert.Equal(SSCCGenerator.MaxSerialReference, Reference(box.SSCC));
         var rest = await db.Context.SerialNumbers
             .Where(s => s.WorkOrderId == wo && s.Status == SerialNumberStatus.Verified).Select(s => s.Id).ToListAsync();
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo, rest));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => db.Aggregation.CreateBoxAsync(wo, rest));
         Assert.Contains("exhausted", ex.Message);
     }
 }

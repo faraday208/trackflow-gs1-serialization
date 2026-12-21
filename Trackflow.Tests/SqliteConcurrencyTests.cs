@@ -37,7 +37,7 @@ public class SqliteConcurrencyTests
             all.AddRange(pair);
 
             Assert.Equal(1, pair.Count(r => r.StatusCode == HttpStatusCode.Created));
-            Assert.Equal(3, pair.Count(r => r.StatusCode == HttpStatusCode.BadRequest));
+            Assert.Equal(3, pair.Count(r => r.StatusCode == HttpStatusCode.Conflict));
         }
 
         AssertNoServerError(all);

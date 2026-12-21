@@ -83,7 +83,7 @@ public class WorkOrdersControllerTests
             ProductId = SeedProduct1Id, Quantity = quantity, LotNumber = lot, ExpiryDate = new DateTime(2028, 1, 1)
         });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
         Assert.Contains(messagePart, await response.Content.ReadAsStringAsync());
         Assert.Single(await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders") ?? []);
     }
@@ -99,12 +99,11 @@ public class WorkOrdersControllerTests
             ProductId = Guid.NewGuid(), Quantity = 1, LotNumber = "L", ExpiryDate = new DateTime(2028, 1, 1)
         });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Product not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Product not found", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
     }
 
     [Fact]
-    public async Task Create_WithOverlappingSerialRange_Is400()
+    public async Task Create_WithOverlappingSerialRange_Is409()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -116,8 +115,7 @@ public class WorkOrdersControllerTests
             ProductId = product.Id, Quantity = 5, LotNumber = "L2", ExpiryDate = new DateTime(2028, 1, 1), SerialStart = 8
         });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("already used or reserved", await response.Content.ReadAsStringAsync());
+        Assert.Contains("already used or reserved", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -188,7 +186,7 @@ public class WorkOrdersControllerTests
     }
 
     [Fact]
-    public async Task Aggregate_WithNothingVerified_Is400()
+    public async Task Aggregate_WithNothingVerified_Is409()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -196,20 +194,18 @@ public class WorkOrdersControllerTests
 
         var response = await client.PostAsync($"/api/workorders/{wo.Id}/aggregate", null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("No verified serial numbers", await response.Content.ReadAsStringAsync());
+        Assert.Contains("No verified serial numbers", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
     }
 
     [Fact]
-    public async Task Aggregate_UnknownWorkOrder_Is400()
+    public async Task Aggregate_UnknownWorkOrder_Is404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.PostAsync($"/api/workorders/{Guid.NewGuid()}/aggregate", null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Work order not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Work order not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     [Fact]
@@ -245,7 +241,7 @@ public class WorkOrdersControllerTests
     }
 
     [Fact]
-    public async Task CreateBox_FromVerifiedSerials_Returns200_WithAnSscc_AndMarksThemAggregated()
+    public async Task CreateBox_FromVerifiedSerials_Returns201_WithAnSscc_AndMarksThemAggregated()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -253,7 +249,7 @@ public class WorkOrdersControllerTests
         await VerifyAllAsync(client, wo.Id);
         var ids = (await DetailAsync(client, wo.Id)).SerialNumbers.Take(2).Select(s => s.Id).ToList();
 
-        var box = await (await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", ids)).ExpectAsync<PackingUnitDto>(HttpStatusCode.OK);
+        var box = await (await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", ids)).ExpectAsync<PackingUnitDto>(HttpStatusCode.Created);
 
         Assert.Equal(PackingUnitType.Box, box.Type);
         Assert.Equal(2, box.ItemCount);
@@ -264,7 +260,7 @@ public class WorkOrdersControllerTests
     }
 
     [Fact]
-    public async Task CreateBox_WithIneligibleOrUnknownSerials_Is400_AndChangesNothing()
+    public async Task CreateBox_NotVerifiedSerialIs409_UnknownSerialIs400_AndChangesNothing()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -274,26 +270,24 @@ public class WorkOrdersControllerTests
         var notVerified = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", new[] { generated });
         var unknown = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", new[] { Guid.NewGuid() });
 
-        Assert.Equal(HttpStatusCode.BadRequest, notVerified.StatusCode);
-        Assert.Contains("not eligible", await notVerified.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Contains("not eligible", await ProblemDetailAsync(notVerified, HttpStatusCode.Conflict));
+        await AssertProblemAsync(unknown, HttpStatusCode.BadRequest);
         Assert.Equal(0, (await DetailAsync(client, wo.Id)).TotalBoxes);
     }
 
     [Fact]
-    public async Task CreateBox_UnknownWorkOrder_Is400()
+    public async Task CreateBox_UnknownWorkOrder_Is404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync($"/api/workorders/{Guid.NewGuid()}/boxes", new[] { Guid.NewGuid() });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Work order not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Work order not found", await ProblemDetailAsync(response, HttpStatusCode.NotFound));
     }
 
     [Fact]
-    public async Task CreatePallet_FromBoxes_Returns200_AndLinksTheBoxes()
+    public async Task CreatePallet_FromBoxes_Returns201_AndLinksTheBoxes()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -304,7 +298,7 @@ public class WorkOrdersControllerTests
         var box2 = await (await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", serials.Skip(2).Select(s => s.Id))).ReadAsync<PackingUnitDto>();
 
         var pallet = await (await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", new[] { box1.Id, box2.Id }))
-            .ExpectAsync<PackingUnitDto>(HttpStatusCode.OK);
+            .ExpectAsync<PackingUnitDto>(HttpStatusCode.Created);
 
         Assert.Equal(PackingUnitType.Pallet, pallet.Type);
         Assert.Equal(2, pallet.ItemCount);
@@ -315,7 +309,7 @@ public class WorkOrdersControllerTests
     }
 
     [Fact]
-    public async Task CreatePallet_WithUnknownBoxesOrWorkOrder_Is400()
+    public async Task CreatePallet_UnknownBoxIs400_UnknownWorkOrderIs404()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -324,10 +318,8 @@ public class WorkOrdersControllerTests
         var badBox = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", new[] { Guid.NewGuid() });
         var badOrder = await client.PostAsJsonAsync($"/api/workorders/{Guid.NewGuid()}/pallets", new[] { Guid.NewGuid() });
 
-        Assert.Equal(HttpStatusCode.BadRequest, badBox.StatusCode);
-        Assert.Equal("Some boxes are not available", await badBox.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.BadRequest, badOrder.StatusCode);
-        Assert.Equal("Work order not found", await badOrder.Content.ReadAsStringAsync());
+        Assert.Equal("Some boxes do not exist in this work order", await ProblemDetailAsync(badBox, HttpStatusCode.BadRequest));
+        Assert.Equal("Work order not found", await ProblemDetailAsync(badOrder, HttpStatusCode.NotFound));
     }
 
     [Fact]
@@ -385,8 +377,7 @@ public class WorkOrdersControllerTests
 
         var response = await client.PutAsJsonAsync($"/api/workorders/{wo.Id}/status", 99);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Invalid work order status", await response.Content.ReadAsStringAsync());
+        Assert.Contains("Invalid work order status", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
         Assert.Equal(WorkOrderStatus.Created, (await client.GetFromJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
     }
 
@@ -400,10 +391,8 @@ public class WorkOrdersControllerTests
         var box = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", Array.Empty<Guid>());
         var pallet = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", Array.Empty<Guid>());
 
-        Assert.Equal(HttpStatusCode.BadRequest, box.StatusCode);
-        Assert.Contains("at least one", await box.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.BadRequest, pallet.StatusCode);
-        Assert.Contains("at least one", await pallet.Content.ReadAsStringAsync());
+        Assert.Contains("at least one", await ProblemDetailAsync(box, HttpStatusCode.BadRequest));
+        Assert.Contains("at least one", await ProblemDetailAsync(pallet, HttpStatusCode.BadRequest));
         Assert.Equal(0, (await DetailAsync(client, wo.Id)).TotalBoxes + (await DetailAsync(client, wo.Id)).TotalPallets);
     }
 }

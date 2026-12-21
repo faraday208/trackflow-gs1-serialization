@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
@@ -10,6 +11,8 @@ namespace Trackflow.API.Controllers;
 [Route("api/[controller]")]
 public class WorkOrdersController : ControllerBase
 {
+    private const string WorkOrderNotFound = "Work order not found";
+
     private readonly WorkOrderService _workOrderService;
     private readonly AggregationService _aggregationService;
     private readonly EpcisExportService _epcisExportService;
@@ -22,6 +25,7 @@ public class WorkOrdersController : ControllerBase
     }
 
     [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<WorkOrderDto>>> GetAll()
     {
         var workOrders = await _workOrderService.GetAllAsync();
@@ -29,21 +33,23 @@ public class WorkOrdersController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<WorkOrderDto>> GetById(Guid id)
     {
-        var workOrder = await _workOrderService.GetByIdAsync(id);
-        if (workOrder == null)
-            return NotFound();
+        var workOrder = await _workOrderService.GetByIdAsync(id)
+            ?? throw new NotFoundException(WorkOrderNotFound);
 
         return Ok(workOrder);
     }
 
     [HttpGet("{id:guid}/detail")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<WorkOrderDetailDto>> GetDetail(Guid id)
     {
-        var detail = await _workOrderService.GetDetailAsync(id);
-        if (detail == null)
-            return NotFound();
+        var detail = await _workOrderService.GetDetailAsync(id)
+            ?? throw new NotFoundException(WorkOrderNotFound);
 
         return Ok(detail);
     }
@@ -54,105 +60,89 @@ public class WorkOrdersController : ControllerBase
     /// </summary>
     [HttpGet("{id:guid}/epcis")]
     [Produces(EpcisJson.MediaType)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetEpcis(Guid id)
     {
-        var document = await _epcisExportService.GetDocumentAsync(id);
-        if (document == null)
-            return NotFound();
+        var document = await _epcisExportService.GetDocumentAsync(id)
+            ?? throw new NotFoundException(WorkOrderNotFound);
 
         // Serialized here so the property names and media type do not depend on the MVC formatter configuration
         return Content(JsonSerializer.Serialize(document, EpcisJson.Options), EpcisJson.MediaType);
     }
 
     [HttpPost]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<WorkOrderDto>> Create(CreateWorkOrderDto dto)
     {
-        try
-        {
-            var workOrder = await _workOrderService.CreateAsync(dto);
-            return CreatedAtAction(nameof(GetById), new { id = workOrder.Id }, workOrder);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var workOrder = await _workOrderService.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = workOrder.Id }, workOrder);
     }
 
     [HttpPut("{id:guid}/status")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] WorkOrderStatus status)
     {
-        try
-        {
-            var result = await _workOrderService.UpdateStatusAsync(id, status);
-            if (!result)
-                return NotFound();
+        if (!await _workOrderService.UpdateStatusAsync(id, status))
+            throw new NotFoundException(WorkOrderNotFound);
 
-            return NoContent();
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        return NoContent();
     }
 
     [HttpPost("{id:guid}/aggregate")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AggregationResultDto>> Aggregate(Guid id)
     {
-        try
-        {
-            var result = await _aggregationService.AggregateWorkOrderAsync(id);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _aggregationService.AggregateWorkOrderAsync(id);
+        return Ok(result);
     }
 
     [HttpPost("{id:guid}/boxes")]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PackingUnitDto>> CreateBox(Guid id, [FromBody] List<Guid> serialNumberIds)
     {
-        try
-        {
-            var box = await _aggregationService.CreateBoxAsync(id, serialNumberIds);
-            return Ok(box);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var box = await _aggregationService.CreateBoxAsync(id, serialNumberIds);
+        return StatusCode(StatusCodes.Status201Created, box); // no GET endpoint for a single packing unit, hence no Location header
     }
 
     [HttpPost("{id:guid}/pallets")]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PackingUnitDto>> CreatePallet(Guid id, [FromBody] List<Guid> boxIds)
     {
-        try
-        {
-            var pallet = await _aggregationService.CreatePalletAsync(id, boxIds);
-            return Ok(pallet);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var pallet = await _aggregationService.CreatePalletAsync(id, boxIds);
+        return StatusCode(StatusCodes.Status201Created, pallet);
     }
 
     [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id)
     {
-        var result = await _workOrderService.DeleteAsync(id);
-        if (!result)
-            return NotFound();
+        if (!await _workOrderService.DeleteAsync(id))
+            throw new NotFoundException(WorkOrderNotFound);
 
         return NoContent();
     }
 
     [HttpPost("{id:guid}/reset")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Reset(Guid id)
     {
-        var result = await _workOrderService.ResetWorkOrderAsync(id);
-        if (!result)
-            return NotFound();
+        if (!await _workOrderService.ResetWorkOrderAsync(id))
+            throw new NotFoundException(WorkOrderNotFound);
 
         return NoContent();
     }

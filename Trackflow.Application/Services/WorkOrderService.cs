@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
@@ -157,22 +158,22 @@ public class WorkOrderService
     public async Task<WorkOrderDto> CreateAsync(CreateWorkOrderDto dto)
     {
         if (dto.Quantity <= 0)
-            throw new ArgumentException("Quantity must be greater than 0");
+            throw new InvalidRequestException("Quantity must be greater than 0");
         var maxQuantity = Math.Min(MaxQuantity, _limits.MaxQuantity ?? MaxQuantity);
         if (dto.Quantity > maxQuantity)
-            throw new ArgumentException($"Quantity must be at most {maxQuantity}");
+            throw new InvalidRequestException($"Quantity must be at most {maxQuantity}");
         if (dto.BoxCapacity <= 0)
-            throw new ArgumentException("Box capacity must be greater than 0");
+            throw new InvalidRequestException("Box capacity must be greater than 0");
         if (dto.PalletCapacity <= 0)
-            throw new ArgumentException("Pallet capacity must be greater than 0");
+            throw new InvalidRequestException("Pallet capacity must be greater than 0");
         if (dto.SerialStart < 0)
-            throw new ArgumentException("Serial start must not be negative");
+            throw new InvalidRequestException("Serial start must not be negative");
         if ((long)dto.SerialStart + dto.Quantity - 1 > int.MaxValue)
-            throw new ArgumentException("Serial start plus quantity exceeds the supported serial number range");
+            throw new InvalidRequestException("Serial start plus quantity exceeds the supported serial number range");
         if (string.IsNullOrWhiteSpace(dto.LotNumber))
-            throw new ArgumentException("Lot number is required");
+            throw new InvalidRequestException("Lot number is required");
         if (dto.LotNumber.Length > MaxLotNumberLength)
-            throw new ArgumentException($"Lot number must be at most {MaxLotNumberLength} characters (GS1 AI (10) limit)");
+            throw new InvalidRequestException($"Lot number must be at most {MaxLotNumberLength} characters (GS1 AI (10) limit)");
 
         // The product row stays locked until the work order is saved, so a concurrent product delete cannot slip in
         return await _context.WithParentLockAsync<Product, WorkOrderDto>(dto.ProductId, async () =>
@@ -199,7 +200,7 @@ public class WorkOrderService
                 .FirstOrDefaultAsync();
             if (taken != null)
             {
-                throw new ArgumentException(
+                throw new ConflictException(
                     $"Serial range {rangeStart}-{rangeEnd} overlaps serial numbers already used or reserved for this GTIN " +
                     $"(taken: {taken.First}-{taken.Last}). Serial numbers are never reissued, even after their work order was deleted. " +
                     "Choose a different serial start.");
@@ -259,7 +260,7 @@ public class WorkOrderService
                 PalletCapacity = workOrder.PalletCapacity,
                 CreatedAt = workOrder.CreatedAt
             };
-        }, onParentMissing: () => throw new ArgumentException("Product not found"));
+        }, onParentMissing: () => throw new InvalidRequestException("Product not found"));
     }
 
     /// <summary>
@@ -271,13 +272,13 @@ public class WorkOrderService
     private async Task EnforceCapacityAsync(int quantity)
     {
         if (_limits.MaxLiveWorkOrders is { } maxLive && await _context.WorkOrders.CountAsync() >= maxLive)
-            throw new ArgumentException(
+            throw new ConflictException(
                 $"The limit of {maxLive} work orders is reached. Delete a work order before creating another.");
 
         // Soft-deleted serials still occupy storage (and stay reserved), so they are counted too
         if (_limits.MaxStoredSerialNumbers is { } maxStored
             && await _context.SerialNumbers.IgnoreQueryFilters().CountAsync() + (long)quantity > maxStored)
-            throw new ArgumentException(
+            throw new ConflictException(
                 $"The storage limit of {maxStored} serial numbers (deleted work orders included) would be exceeded. " +
                 "Create a smaller work order; the demo data is reset daily.");
     }
@@ -285,7 +286,7 @@ public class WorkOrderService
     public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status)
     {
         if (!Enum.IsDefined(status))
-            throw new ArgumentException($"Invalid work order status: {(int)status}");
+            throw new InvalidRequestException($"Invalid work order status: {(int)status}");
 
         var workOrder = await _context.WorkOrders.FirstOrDefaultAsync(e => e.Id == id);
         if (workOrder == null)

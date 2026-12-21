@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
@@ -82,7 +83,7 @@ public class CustomerService
             var customer = await _context.Customers.FirstAsync(e => e.Id == id);
 
             if (await _context.Products.AnyAsync(p => p.CustomerId == id))
-                throw new ArgumentException("Customer has products and cannot be deleted");
+                throw new ConflictException("Customer has products and cannot be deleted");
 
             customer.MarkDeleted();
             await _context.SaveChangesAsync();
@@ -117,16 +118,16 @@ public class CustomerService
     private async Task ValidateGlnAsync(string gln, Guid? excludeCustomerId)
     {
         if (!_gs1Service.ValidateGLN(gln))
-            throw new ArgumentException("GLN is invalid: it must be 13 digits with a valid GS1 check digit");
+            throw new InvalidRequestException("GLN is invalid: it must be 13 digits with a valid GS1 check digit");
 
         var exists = await _context.Customers.AnyAsync(c => c.GLN == gln && c.Id != excludeCustomerId);
         if (exists)
-            throw new ArgumentException(DuplicateGlnMessage);
+            throw new ConflictException(DuplicateGlnMessage);
     }
 
     /// <summary>
     /// The GLN check above can be stale when two requests carry the same GLN; the unique index then rejects the
-    /// later write, which is answered like the sequential duplicate (400) instead of failing with 500.
+    /// later write, which is answered like the sequential duplicate (409) instead of failing with 500.
     /// </summary>
     private async Task SaveAsync()
     {
@@ -136,7 +137,7 @@ public class CustomerService
         }
         catch (DbUpdateException ex) when (_context.IsUniqueViolation<Customer>(ex, nameof(Customer.GLN)))
         {
-            throw new ArgumentException(DuplicateGlnMessage, ex);
+            throw new ConflictException(DuplicateGlnMessage, ex);
         }
     }
 }

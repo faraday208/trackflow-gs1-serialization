@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Trackflow.API;
+using Trackflow.API.Hosting;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
 

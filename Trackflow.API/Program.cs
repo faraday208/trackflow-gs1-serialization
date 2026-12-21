@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -80,11 +81,32 @@ builder.Services.AddAuthorizationBuilder()
         .Build());
 
 // Controllers
-builder.Services.AddControllers();
+// NotFound/InvalidRequest/Conflict exceptions of the services -> 404/400/409, inside MVC so that they are not logged as unhandled
+builder.Services.AddControllers(options => options.Filters.Add<ApplicationExceptionFilter>()).ConfigureApiBehaviorOptions(options =>
+{
+    // A request that cannot be bound or validated (malformed JSON, missing field) answers 400 problem details with an
+    // "errors" map; the framework leaves "detail" empty, so it is filled in to keep one error shape across the API
+    var defaultFactory = options.InvalidModelStateResponseFactory;
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var result = defaultFactory(context);
+        if (result is ObjectResult { Value: ProblemDetails problem })
+            problem.Detail ??= "The request is invalid. See 'errors' for the details.";
+        return result;
+    };
+});
 
 // A request that loses a concurrency race and exhausts its internal retries answers 409 instead of 500
-builder.Services.AddProblemDetails();
-builder.Services.AddExceptionHandler<Trackflow.API.ConcurrencyConflictExceptionHandler>();
+builder.Services.AddProblemDetails(options =>
+    // Responses without a body of their own (unmatched route, 405) get problem details with a detail like every other error
+    options.CustomizeProblemDetails = context => context.ProblemDetails.Detail ??= context.ProblemDetails.Status switch
+    {
+        StatusCodes.Status404NotFound => "The requested resource was not found.",
+        StatusCodes.Status405MethodNotAllowed => "The HTTP method is not allowed for this resource.",
+        StatusCodes.Status500InternalServerError => "An unexpected error occurred.",
+        _ => null // other statuses keep the detail their writer gives them (validation errors get theirs below)
+    });
+builder.Services.AddExceptionHandler<ConcurrencyConflictExceptionHandler>();
 builder.Services.AddExceptionHandler<DatabaseBusyExceptionHandler>(); // SQLite "database is locked" -> 503
 
 // Health Checks
@@ -117,6 +139,7 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Shared API key, required by every endpoint that writes."
     });
     options.OperationFilter<ApiKeySwaggerFilter>();
+    options.OperationFilter<ProblemDetailsSwaggerFilter>();
 });
 
 var app = builder.Build();
@@ -177,6 +200,13 @@ app.UseSwaggerUI(options =>
 });
 
 app.UseExceptionHandler();
+// Right behind the exception handler and in front of routing's endpoints, authentication and authorization: gives every
+// answer that has a 4xx/5xx status but no body (404 of an unmatched route or a failed {id:guid} constraint, 405, a
+// bare 403) problem details through the ProblemDetails service. It only acts on responses that have neither a body
+// nor a content type, so the writers that set their own body (401, 429, 503, 413, health checks, the controllers)
+// are untouched, and it ignores the redirect of "/" and everything with a success status. The rate limiter, the demo
+// gate and the forwarded headers sit before it and write complete responses themselves.
+app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

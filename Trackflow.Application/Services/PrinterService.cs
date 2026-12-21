@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Trackflow.Application.Exceptions;
 using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
 using Trackflow.Shared.DTOs;
@@ -100,7 +101,7 @@ public class PrinterService
             .FirstOrDefaultAsync(w => w.Id == workOrderId);
 
         if (workOrder == null)
-            throw new ArgumentException("Work order not found");
+            throw new NotFoundException("Work order not found");
 
         // Take only serials in Generated status
         var serialsToPrint = workOrder.SerialNumbers

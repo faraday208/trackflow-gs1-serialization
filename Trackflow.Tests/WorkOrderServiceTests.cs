@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
 
@@ -63,7 +64,7 @@ public class WorkOrderServiceTests
     {
         using var db = new TestDb();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAsync<InvalidRequestException>(() =>
             db.CreateWorkOrderAsync(quantity, serialStart, box, pallet, lot));
 
         Assert.Contains(messagePart, ex.Message);
@@ -75,7 +76,7 @@ public class WorkOrderServiceTests
     {
         using var db = new TestDb();
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAsync<InvalidRequestException>(() =>
             db.CreateWorkOrderAsync(quantity: 1, productId: Guid.NewGuid()));
     }
 
@@ -87,7 +88,7 @@ public class WorkOrderServiceTests
         using var db = new TestDb();
         await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1);
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 6));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 6));
 
         Assert.Contains("0000000006-0000000015", ex.Message);   // requested
         Assert.Contains("0000000006-0000000010", ex.Message);   // taken
@@ -141,7 +142,7 @@ public class WorkOrderServiceTests
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(quantity: 1);
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.WorkOrders.UpdateStatusAsync(wo.Id, (WorkOrderStatus)value));
+        var ex = await Assert.ThrowsAsync<InvalidRequestException>(() => db.WorkOrders.UpdateStatusAsync(wo.Id, (WorkOrderStatus)value));
 
         Assert.Contains("Invalid work order status", ex.Message);
         db.Context.ChangeTracker.Clear();

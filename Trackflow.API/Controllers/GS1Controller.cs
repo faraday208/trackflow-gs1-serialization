@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Shared.DTOs;
 
@@ -27,7 +28,7 @@ public class GS1Controller : ControllerBase
     [AllowAnonymous]
     [HttpPost("parse")]
     [ProducesResponseType(typeof(GS1ParseResult), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProblemResponse(StatusCodes.Status400BadRequest)]
     public ActionResult<GS1ParseResult> Parse(ParseGS1Dto dto)
     {
         try
@@ -36,7 +37,9 @@ public class GS1Controller : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(ex.Message);
+            // The parser reports malformed input as ArgumentException; this is the only call in the action, so nothing
+            // else can be mistaken for a client error. The handler answers 400 problem details.
+            throw new InvalidRequestException(ex.Message, ex);
         }
     }
 }

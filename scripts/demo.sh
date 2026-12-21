@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Walks through the whole flow against a running API:
 # customer -> product -> work order -> print -> verify -> aggregate -> DataMatrix -> ZPL label -> EPCIS export.
-# Requires curl and jq. Usage: scripts/demo.sh [api-base-url]
+# Requires curl 7.76 or newer and jq. Usage: scripts/demo.sh [api-base-url]
 # If the API is protected, export TRACKFLOW_API_KEY first; it is sent as the X-Api-Key header.
 set -euo pipefail
 
@@ -10,8 +10,18 @@ API="${1:-http://localhost:5101}"
 # The key is handed to curl through a config stream (-K), not as an argument, so it never shows up in the process list
 auth() { [ -z "${TRACKFLOW_API_KEY:-}" ] || printf 'header = "X-Api-Key: %s"\n' "$TRACKFLOW_API_KEY"; }
 
-post() { curl -fsS -K <(auth) -X POST "$API$1" -H 'Content-Type: application/json' ${2:+-d "$2"}; }
-get()  { curl -fsS "$API$1"; }
+# A failed call stops the script and prints the problem details the API answered (to stderr, because the callers
+# capture stdout)
+request() {
+  local body
+  if ! body=$(curl --fail-with-body -sS "$@"); then
+    [ -z "$body" ] || printf '%s\n' "$body" >&2
+    return 1
+  fi
+  printf '%s' "$body"
+}
+post() { request -K <(auth) -X POST "$API$1" -H 'Content-Type: application/json' ${2:+-d "$2"}; }
+get()  { request "$API$1"; }
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$1"; }
 
 # GS1 mod-10 check digit: weights 3,1,3,... starting from the rightmost digit.

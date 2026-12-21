@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Shared.Enums;
 
 namespace Trackflow.Tests;
@@ -25,17 +26,13 @@ public class CameraServiceTests
     // --- Verify (single) ---
 
     [Fact]
-    public async Task Verify_UnknownSerial_ReportsNotFound()
+    public async Task Verify_UnknownSerial_ThrowsNotFound()
     {
         using var db = new TestDb();
-        var id = Guid.NewGuid();
 
-        var result = await db.Camera().VerifyAsync(id);
+        var ex = await Assert.ThrowsAsync<NotFoundException>(() => db.Camera().VerifyAsync(Guid.NewGuid()));
 
-        Assert.False(result.Success);
-        Assert.Equal(id, result.SerialNumberId);
-        Assert.Equal("Serial number not found", result.Message);
-        Assert.Equal(string.Empty, result.ExpectedBarcode);
+        Assert.Equal("Serial number not found", ex.Message);
     }
 
     [Theory]
@@ -120,7 +117,7 @@ public class CameraServiceTests
     {
         using var db = new TestDb();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Camera().VerifyBatchAsync(Guid.NewGuid()));
+        var ex = await Assert.ThrowsAsync<NotFoundException>(() => db.Camera().VerifyBatchAsync(Guid.NewGuid()));
         Assert.Equal("Work order not found", ex.Message);
     }
 
@@ -188,14 +185,13 @@ public class CameraServiceTests
     // --- Retry (manual check) ---
 
     [Fact]
-    public async Task RetryVerify_UnknownSerial_ReportsNotFound()
+    public async Task RetryVerify_UnknownSerial_ThrowsNotFound()
     {
         using var db = new TestDb();
 
-        var result = await db.Camera().RetryVerifyAsync(Guid.NewGuid());
+        var ex = await Assert.ThrowsAsync<NotFoundException>(() => db.Camera().RetryVerifyAsync(Guid.NewGuid()));
 
-        Assert.False(result.Success);
-        Assert.Equal("Serial number not found", result.Message);
+        Assert.Equal("Serial number not found", ex.Message);
     }
 
     [Theory]
@@ -275,9 +271,9 @@ public class CameraServiceTests
         var id = await PrintedSerialAsync(db, wo.Id);
         Assert.True(await db.WorkOrders.DeleteAsync(wo.Id));
 
-        Assert.Equal("Serial number not found", (await db.Camera().VerifyAsync(id)).Message);
-        Assert.Equal("Serial number not found", (await db.Camera().RetryVerifyAsync(id)).Message);
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Camera().VerifyBatchAsync(wo.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Camera().VerifyAsync(id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Camera().RetryVerifyAsync(id));
+        await Assert.ThrowsAsync<NotFoundException>(() => db.Camera().VerifyBatchAsync(wo.Id));
         var row = await db.Context.SerialNumbers.IgnoreQueryFilters().SingleAsync(s => s.Id == id);
         Assert.Equal(SerialNumberStatus.Printed, row.Status);
     }

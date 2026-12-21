@@ -6,7 +6,7 @@ namespace Trackflow.API.Hosting;
 /// <summary>
 /// A request whose SQLite write could not get the write lock within the busy timeout ("database is locked") is a
 /// transient overload, not a server fault: it answers 503 with Retry-After instead of 500. (Writes that go through the
-/// parent lock are retried and end in 409 via <see cref="Trackflow.API.ConcurrencyConflictExceptionHandler"/> instead.)
+/// parent lock are retried and end in 409 via <see cref="ConcurrencyConflictExceptionHandler"/> instead.)
 /// </summary>
 public sealed class DatabaseBusyExceptionHandler : IExceptionHandler
 {

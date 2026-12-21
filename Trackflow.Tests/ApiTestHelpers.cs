@@ -104,10 +104,22 @@ internal static class ApiTestHelpers
         Assert.All(detail.SerialNumbers, s => Assert.Equal(SerialNumberStatus.Verified, s.Status));
     }
 
-    public static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
+    /// <summary>
+    /// Asserts the one error contract: the status, <c>application/problem+json</c> and a body with matching
+    /// <c>status</c>, a <c>title</c> and a <c>detail</c>. Returns the <c>detail</c>.
+    /// </summary>
+    public static async Task<string> ProblemDetailAsync(HttpResponseMessage response, HttpStatusCode status)
     {
         Assert.Equal(status, response.StatusCode);
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.Equal((int)status, JsonDocument.Parse(body).RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("title").GetString()));
+        var detail = problem.GetProperty("detail").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(detail));
+        return detail!;
     }
+
+    public static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status) =>
+        await ProblemDetailAsync(response, status);
 }

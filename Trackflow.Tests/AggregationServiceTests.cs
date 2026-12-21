@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Domain.Entities;
 using Trackflow.Shared.Enums;
@@ -65,11 +66,11 @@ public class AggregationServiceTests
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(quantity: 3);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.AggregateWorkOrderAsync(wo.Id));
+        await Assert.ThrowsAsync<ConflictException>(() => db.Aggregation.AggregateWorkOrderAsync(wo.Id));
     }
 
     [Fact]
-    public async Task Aggregate_WithGlnShorterThan7Digits_ThrowsArgumentException()
+    public async Task Aggregate_WithGlnShorterThan7Digits_ThrowsConflict()
     {
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(quantity: 3);
@@ -78,7 +79,7 @@ public class AggregationServiceTests
         (await db.Context.Customers.SingleAsync()).GLN = "123";
         await db.Context.SaveChangesAsync();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.AggregateWorkOrderAsync(wo.Id));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => db.Aggregation.AggregateWorkOrderAsync(wo.Id));
         Assert.Contains("GLN", ex.Message);
     }
 
@@ -180,7 +181,7 @@ public class AggregationServiceTests
         var ssccsBefore = (await db.Context.PackingUnits.Select(p => p.SSCC).ToListAsync()).OrderBy(x => x).ToList();
 
         // Nothing is Verified any more (all Aggregated), so this call must be rejected
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.AggregateWorkOrderAsync(wo.Id));
+        await Assert.ThrowsAsync<ConflictException>(() => db.Aggregation.AggregateWorkOrderAsync(wo.Id));
 
         var ssccsAfter = (await db.Context.PackingUnits.Select(p => p.SSCC).ToListAsync()).OrderBy(x => x).ToList();
         Assert.Equal(ssccsBefore, ssccsAfter);
@@ -199,8 +200,8 @@ public class AggregationServiceTests
         await db.VerifyAsync(wo.Id);
         var countersBefore = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid>()));
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo.Id, null!));
+        var ex = await Assert.ThrowsAsync<InvalidRequestException>(() => db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid>()));
+        await Assert.ThrowsAsync<InvalidRequestException>(() => db.Aggregation.CreateBoxAsync(wo.Id, null!));
 
         Assert.Contains("at least one", ex.Message);
         await AssertNothingReservedAsync(db, wo.Id, countersBefore);
@@ -214,8 +215,8 @@ public class AggregationServiceTests
         await db.VerifyAsync(wo.Id);
         var countersBefore = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreatePalletAsync(wo.Id, new List<Guid>()));
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreatePalletAsync(wo.Id, null!));
+        var ex = await Assert.ThrowsAsync<InvalidRequestException>(() => db.Aggregation.CreatePalletAsync(wo.Id, new List<Guid>()));
+        await Assert.ThrowsAsync<InvalidRequestException>(() => db.Aggregation.CreatePalletAsync(wo.Id, null!));
 
         Assert.Contains("at least one", ex.Message);
         await AssertNothingReservedAsync(db, wo.Id, countersBefore);
@@ -231,8 +232,8 @@ public class AggregationServiceTests
         var box = await db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid> { ids[0] });
         var countersBefore = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid> { ids[1], ids[1] }));
-        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreatePalletAsync(wo.Id, new List<Guid> { box.Id, box.Id }));
+        await Assert.ThrowsAsync<InvalidRequestException>(() => db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid> { ids[1], ids[1] }));
+        await Assert.ThrowsAsync<InvalidRequestException>(() => db.Aggregation.CreatePalletAsync(wo.Id, new List<Guid> { box.Id, box.Id }));
 
         Assert.Equal(SerialNumberStatus.Verified, (await db.Context.SerialNumbers.AsNoTracking().SingleAsync(s => s.Id == ids[1])).Status);
         Assert.Equal(1, await db.Context.PackingUnits.CountAsync(p => p.WorkOrderId == wo.Id));

@@ -52,7 +52,7 @@ public class ProductsControllerTests
     }
 
     [Fact]
-    public async Task GetByCustomer_ReturnsOnlyThatCustomersProducts_AndAnEmptyListForUnknownCustomers()
+    public async Task GetByCustomer_ReturnsOnlyThatCustomersProducts_AndNotFoundForUnknownCustomers()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -62,13 +62,13 @@ public class ProductsControllerTests
 
         var mine = await client.GetFromJsonAsync<List<ProductDto>>($"/api/products/customer/{other.Id}");
         var seeded = await client.GetFromJsonAsync<List<ProductDto>>($"/api/products/customer/{SeedCustomerId}");
-        var nobody = await (await client.GetAsync($"/api/products/customer/{Guid.NewGuid()}")).ExpectAsync<List<ProductDto>>(HttpStatusCode.OK);
+        var nobody = await client.GetAsync($"/api/products/customer/{Guid.NewGuid()}");
 
         Assert.Equal(new[] { "Alpha", "Zeta" }, mine!.Select(p => p.Name));
         Assert.All(mine!, p => Assert.Equal(other.Id, p.CustomerId));
         Assert.Contains(mine!, p => p.Id == theirs.Id);
         Assert.Equal(2, seeded!.Count);
-        Assert.Empty(nobody);
+        await AssertProblemAsync(nobody, HttpStatusCode.NotFound);
     }
 
     [Theory]
@@ -83,8 +83,7 @@ public class ProductsControllerTests
         var response = await client.PostAsJsonAsync("/api/products",
             new CreateProductDto { CustomerId = SeedCustomerId, GTIN = gtin, Name = "Bad" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("GTIN is invalid", await response.Content.ReadAsStringAsync());
+        Assert.Contains("GTIN is invalid", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
     }
 
     [Fact]
@@ -96,12 +95,11 @@ public class ProductsControllerTests
         var response = await client.PostAsJsonAsync("/api/products",
             new CreateProductDto { CustomerId = Guid.NewGuid(), GTIN = NewGtin(), Name = "Orphan" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Customer not found", await response.Content.ReadAsStringAsync());
+        Assert.Equal("Customer not found", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
     }
 
     [Fact]
-    public async Task Create_WithDuplicateGtin_Is400_EvenInAnotherLength()
+    public async Task Create_WithDuplicateGtin_Is409_EvenInAnotherLength()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -109,8 +107,7 @@ public class ProductsControllerTests
         var response = await client.PostAsJsonAsync("/api/products",
             new CreateProductDto { CustomerId = SeedCustomerId, GTIN = "8690000000012", Name = "Copy" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("A product with this GTIN already exists", await response.Content.ReadAsStringAsync());
+        Assert.Equal("A product with this GTIN already exists", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -155,13 +152,12 @@ public class ProductsControllerTests
         var invalidGtin = await client.PutAsJsonAsync($"/api/products/{product.Id}",
             new UpdateProductDto { CustomerId = SeedCustomerId, GTIN = "123", Name = "x" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, unknownCustomer.StatusCode);
-        Assert.Equal("Customer not found", await unknownCustomer.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.BadRequest, invalidGtin.StatusCode);
+        Assert.Equal("Customer not found", await ProblemDetailAsync(unknownCustomer, HttpStatusCode.BadRequest));
+        await AssertProblemAsync(invalidGtin, HttpStatusCode.BadRequest);
     }
 
     [Fact]
-    public async Task Update_GtinOfProductWithWorkOrders_Is400()
+    public async Task Update_GtinOfProductWithWorkOrders_Is409()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -170,8 +166,7 @@ public class ProductsControllerTests
         var response = await client.PutAsJsonAsync($"/api/products/{SeedProduct1Id}",
             new UpdateProductDto { CustomerId = SeedCustomerId, GTIN = NewGtin(), Name = "Demo Product 1" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("cannot be changed", await response.Content.ReadAsStringAsync());
+        Assert.Contains("cannot be changed", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -188,15 +183,14 @@ public class ProductsControllerTests
     }
 
     [Fact]
-    public async Task Delete_ProductWithWorkOrders_Is400_AndTheProductStays()
+    public async Task Delete_ProductWithWorkOrders_Is409_AndTheProductStays()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.DeleteAsync($"/api/products/{SeedProduct1Id}");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("has work orders", await response.Content.ReadAsStringAsync());
+        Assert.Contains("has work orders", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/products/{SeedProduct1Id}")).StatusCode);
     }
 }

@@ -76,13 +76,12 @@ public class CustomersControllerTests
 
         var response = await client.PostAsJsonAsync("/api/customers", new CreateCustomerDto { CompanyName = "Bad", GLN = gln });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("GLN is invalid", await response.Content.ReadAsStringAsync());
+        Assert.Contains("GLN is invalid", await ProblemDetailAsync(response, HttpStatusCode.BadRequest));
         Assert.Single(await client.GetFromJsonAsync<List<CustomerDto>>("/api/customers") ?? []);
     }
 
     [Fact]
-    public async Task Create_WithDuplicateGln_Is400()
+    public async Task Create_WithDuplicateGln_Is409()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -90,8 +89,7 @@ public class CustomersControllerTests
         var response = await client.PostAsJsonAsync("/api/customers",
             new CreateCustomerDto { CompanyName = "Copy", GLN = "8690000000005" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("A customer with this GLN already exists", await response.Content.ReadAsStringAsync());
+        Assert.Equal("A customer with this GLN already exists", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -136,7 +134,7 @@ public class CustomersControllerTests
     }
 
     [Fact]
-    public async Task Update_ToInvalidOrForeignGln_Is400_AndKeepsTheOldValue()
+    public async Task Update_ToInvalidGlnIs400_ToForeignGlnIs409_AndKeepsTheOldValue()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
@@ -147,8 +145,8 @@ public class CustomersControllerTests
         var foreign = await client.PutAsJsonAsync($"/api/customers/{customer.Id}",
             new UpdateCustomerDto { CompanyName = "x", GLN = "8690000000005" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, foreign.StatusCode);
+        await AssertProblemAsync(invalid, HttpStatusCode.BadRequest);
+        await AssertProblemAsync(foreign, HttpStatusCode.Conflict);
         Assert.Equal(customer.GLN, (await client.GetFromJsonAsync<CustomerDto>($"/api/customers/{customer.Id}"))!.GLN);
     }
 
@@ -166,15 +164,14 @@ public class CustomersControllerTests
     }
 
     [Fact]
-    public async Task Delete_CustomerWithProducts_Is400_AndTheCustomerStays()
+    public async Task Delete_CustomerWithProducts_Is409_AndTheCustomerStays()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
         var response = await client.DeleteAsync($"/api/customers/{SeedCustomerId}");
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("has products", await response.Content.ReadAsStringAsync());
+        Assert.Contains("has products", await ProblemDetailAsync(response, HttpStatusCode.Conflict));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/customers/{SeedCustomerId}")).StatusCode);
     }
 

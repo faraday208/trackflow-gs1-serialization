@@ -19,40 +19,33 @@ public class PLCController : ControllerBase
     /// Starts the production line
     /// </summary>
     [HttpPost("{workOrderId:guid}/start")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
+    [ProblemResponse(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PLCStatus>> Start(Guid workOrderId)
     {
-        try
-        {
-            var result = await _plcService.StartProductionAsync(workOrderId);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _plcService.StartProductionAsync(workOrderId);
+        return Ok(result);
     }
 
     /// <summary>
     /// Stops the production line
     /// </summary>
     [HttpPost("{workOrderId:guid}/stop")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PLCStatus>> Stop(Guid workOrderId)
     {
-        try
-        {
-            var result = await _plcService.StopProductionAsync(workOrderId);
-            return Ok(result);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
+        var result = await _plcService.StopProductionAsync(workOrderId);
+        return Ok(result);
     }
 
     /// <summary>
     /// Gets the PLC status
     /// </summary>
     [HttpGet("{workOrderId:guid}/status")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PLCStatus>> GetStatus(Guid workOrderId)
     {
         var result = await _plcService.GetStatusAsync(workOrderId);
@@ -63,6 +56,8 @@ public class PLCController : ControllerBase
     /// Sends the pallet complete signal
     /// </summary>
     [HttpPost("pallet/{palletId:guid}/complete")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<bool>> PalletComplete(Guid palletId)
     {
         var result = await _plcService.PalletCompleteSignalAsync(palletId);

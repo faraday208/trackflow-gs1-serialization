@@ -145,7 +145,7 @@ public class DatabaseProviderTests
         var first = await (await client.PostAsJsonAsync("/api/customers", new CreateCustomerDto { CompanyName = "A", GLN = gln }))
             .ExpectAsync<CustomerDto>(HttpStatusCode.Created);
         var duplicate = await client.PostAsJsonAsync("/api/customers", new CreateCustomerDto { CompanyName = "B", GLN = gln });
-        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{first.Id}")).StatusCode);
         var again = await client.PostAsJsonAsync("/api/customers", new CreateCustomerDto { CompanyName = "C", GLN = gln });
