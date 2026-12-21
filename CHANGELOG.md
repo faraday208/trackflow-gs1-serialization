@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-21
 
 ### Changed
 - **Breaking: one error contract for the whole API.** Every error response is now RFC 7807 `application/problem+json` with `status`, `title` and `detail`. Business-rule failures used to answer plain text (`BadRequest(ex.Message)`); clients that read the body as text must read `detail` instead. Model binding errors (malformed JSON) also carry a `detail` now.
