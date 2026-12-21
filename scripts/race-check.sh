@@ -28,25 +28,44 @@
 # through `docker compose exec sqlserver` with the container's own $MSSQL_SA_PASSWORD (never printed, never read
 # from .env here).
 #
+# SQLite stack (docker-compose.demo.yml): add -d sqlite -V <docker volume holding trackflow.db>. The same integrity
+# checks then run as SQLite SQL (same questions, same counts) inside a throwaway python container that opens the
+# database file read-only from that volume (the image is the one scripts/epcis-validate.sh pins). `-l <container>` also
+# counts "database is locked" lines in that API container's log since the run started. The API under test must run
+# with the demo limits off or raised (RATE_LIMIT_ENABLED=false, DEMO_ENABLED=false, large LIMIT_* values): the
+# rate limit and the work order caps would otherwise answer 429 / 400 to a load this size.
+#
 # If the API is protected, export TRACKFLOW_API_KEY first; it is sent as the X-Api-Key header.
 #
 # Usage: scripts/race-check.sh [-n iterations] [-p parallelism] [-u api-url] [-s "customer product workorder"]
-#   defaults: -n 200 -p 8 -u http://localhost:5101 -s all six scenarios
+#                              [-d sqlserver|sqlite] [-V sqlite-volume] [-l api-container]
+#   defaults: -n 200 -p 8 -u http://localhost:5101 -s all six scenarios -d sqlserver
 set -uo pipefail
 
 N=200
 PAR=8
 API="http://localhost:5101"
 SCENARIOS="customer product workorder gtinchange duplicate sscc"
-while getopts "n:p:u:s:" opt; do
+DB="sqlserver"
+SQLITE_VOLUME=""
+LOG_CONTAINER=""
+while getopts "n:p:u:s:d:V:l:" opt; do
   case $opt in
     n) N=$OPTARG ;;
     p) PAR=$OPTARG ;;
     u) API=$OPTARG ;;
     s) SCENARIOS=$OPTARG ;;
-    *) sed -n '2,34p' "$0"; exit 2 ;;
+    d) DB=$OPTARG ;;
+    V) SQLITE_VOLUME=$OPTARG ;;
+    l) LOG_CONTAINER=$OPTARG ;;
+    *) sed -n '2,48p' "$0"; exit 2 ;;
   esac
 done
+case $DB in
+  sqlserver) ;;
+  sqlite) [ -n "$SQLITE_VOLUME" ] || { echo "-d sqlite needs -V <docker volume that holds trackflow.db>" >&2; exit 2; } ;;
+  *) echo "-d must be sqlserver or sqlite" >&2; exit 2 ;;
+esac
 
 cd "$(dirname "$0")/.."
 RUN="$(date +%s)$RANDOM"
@@ -205,6 +224,7 @@ if ! curl -fsS -o /dev/null --max-time 10 "$API/health/ready"; then
   exit 2
 fi
 
+STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 SECONDS=0
 for scenario in $SCENARIOS; do
   seq 1 "$N" | xargs -P "$PAR" -I{} bash -c "race_$scenario {}"
@@ -267,9 +287,46 @@ SELECT 'duplicate SSCC', COUNT(*) FROM (SELECT u.SSCC FROM PackingUnits u JOIN W
 UNION ALL
 SELECT 'packing unit without valid 18-digit SSCC', COUNT(*) FROM PackingUnits u JOIN WorkOrders w ON w.Id = u.WorkOrderId JOIN Products p ON p.Id = w.ProductId JOIN Customers c ON c.Id = p.CustomerId
   WHERE (LEN(u.SSCC) <> 18 OR u.SSCC LIKE '%[^0-9]%') AND c.CompanyName LIKE 'race-check-$RUN-sscc-%'"
-orphan_rows=$(docker compose exec -T -e Q="$QUERY" sqlserver bash -c \
-  '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -d TrackflowDb -h -1 -W -s "|" -Q "$Q"') \
-  || { echo "orphan query failed" >&2; exit 2; }
+if [ "$DB" = sqlite ]; then
+  # The same checks as above in SQLite SQL: LEN -> length, SUBSTRING -> substr, LIKE '%[^0-9]%' -> GLOB '*[^0-9]*'
+  # (the uid is the "app" user of the aspnet image, so a database file that does not exist yet is never created by root)
+  orphan_rows=$(docker run --rm -i --user "${SQLITE_UID:-1654}" -v "$SQLITE_VOLUME":/data \
+    'python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14' \
+    python -I - "$RUN" <<'PY'
+import sqlite3, sys
+run = sys.argv[1]
+con = sqlite3.connect("file:/data/trackflow.db?mode=ro", uri=True, timeout=60)
+chain = "JOIN Products p ON p.Id = w.ProductId JOIN Customers c ON c.Id = p.CustomerId"
+mine = "c.CompanyName LIKE 'race-check-%s-%%'" % run
+checks = [
+    ("product under deleted customer",
+     "SELECT COUNT(*) FROM Products p JOIN Customers c ON c.Id = p.CustomerId WHERE p.IsDeleted = 0 AND c.IsDeleted = 1 AND " + mine),
+    ("work order under deleted product",
+     "SELECT COUNT(*) FROM WorkOrders w " + chain + " WHERE w.IsDeleted = 0 AND p.IsDeleted = 1 AND " + mine),
+    ("packing unit under deleted work order",
+     "SELECT COUNT(*) FROM PackingUnits u JOIN WorkOrders w ON w.Id = u.WorkOrderId " + chain + " WHERE u.IsDeleted = 0 AND w.IsDeleted = 1 AND " + mine),
+    ("serial number under deleted work order",
+     "SELECT COUNT(*) FROM SerialNumbers s JOIN WorkOrders w ON w.Id = s.WorkOrderId " + chain + " WHERE s.IsDeleted = 0 AND w.IsDeleted = 1 AND " + mine),
+    ("serial barcode GTIN differs from product",
+     "SELECT COUNT(*) FROM SerialNumbers s JOIN WorkOrders w ON w.Id = s.WorkOrderId " + chain + " WHERE substr(s.GS1Barcode, 5, 14) <> p.GTIN AND " + mine),
+    ("duplicate live GLN",
+     "SELECT COUNT(*) FROM (SELECT GLN FROM Customers WHERE IsDeleted = 0 AND CompanyName LIKE 'race-check-%s-duplicate-gln-%%' GROUP BY GLN HAVING COUNT(*) > 1)" % run),
+    ("duplicate live GTIN",
+     "SELECT COUNT(*) FROM (SELECT p.GTIN FROM Products p JOIN Customers c ON c.Id = p.CustomerId WHERE p.IsDeleted = 0 AND c.CompanyName LIKE 'race-check-%s-duplicate-gtin-%%' GROUP BY p.GTIN HAVING COUNT(*) > 1)" % run),
+    ("duplicate SSCC",
+     "SELECT COUNT(*) FROM (SELECT u.SSCC FROM PackingUnits u JOIN WorkOrders w ON w.Id = u.WorkOrderId " + chain + " WHERE c.CompanyName LIKE 'race-check-%s-sscc-%%' GROUP BY u.SSCC HAVING COUNT(*) > 1)" % run),
+    ("packing unit without valid 18-digit SSCC",
+     "SELECT COUNT(*) FROM PackingUnits u JOIN WorkOrders w ON w.Id = u.WorkOrderId " + chain + " WHERE (length(u.SSCC) <> 18 OR u.SSCC GLOB '*[^0-9]*') AND c.CompanyName LIKE 'race-check-%s-sscc-%%'" % run),
+]
+for label, sql in checks:
+    print("%s|%d" % (label, con.execute(sql).fetchone()[0]))
+PY
+  ) || { echo "orphan query failed" >&2; exit 2; }
+else
+  orphan_rows=$(docker compose exec -T -e Q="$QUERY" sqlserver bash -c \
+    '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -d TrackflowDb -h -1 -W -s "|" -Q "$Q"') \
+    || { echo "orphan query failed" >&2; exit 2; }
+fi
 
 echo
 echo "== Integrity violations (orphans: live child whose parent is soft-deleted; barcode GTIN mismatches; duplicate GLN / GTIN / SSCC) =="
@@ -279,6 +336,12 @@ while IFS='|' read -r label count; do
   printf '%-42s %s\n' "$label" "$count"
   violations=$((violations + count))
 done <<<"$orphan_rows"
+
+locked=0
+if [ -n "$LOG_CONTAINER" ]; then
+  locked=$(docker logs --since "$STARTED" "$LOG_CONTAINER" 2>&1 | grep -c 'database is locked' || true)
+  echo "'database is locked' lines in the log of $LOG_CONTAINER during the run: $locked"
+fi
 
 echo
 echo "elapsed ${elapsed}s, integrity violations $violations, 5xx/failed responses $errors, setup failures $setup_failures, unexpected outcomes $unexpected"

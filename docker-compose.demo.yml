@@ -1,0 +1,64 @@
+# Public live demo on a small server (for example a Raspberry Pi 4): one container, SQLite instead of SQL Server,
+# demo mode and abuse limits on. The container listens on 127.0.0.1 only; put a reverse proxy or a Cloudflare Tunnel
+# (cloudflared forwarding to http://127.0.0.1:${DEMO_PORT}) in front of it for HTTPS.
+#
+#   export TRACKFLOW_API_KEY=<the demo API key>          # required; published in the README on purpose
+#   docker compose -f docker-compose.demo.yml up -d --build
+#
+# Every value below can be overridden from the environment or from a .env file next to this file.
+# The default stack (docker-compose.yml, SQL Server) is not affected by this file.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Trackflow.API/Dockerfile
+    container_name: trackflow-demo
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-5201}:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - "Auth__ApiKey=${TRACKFLOW_API_KEY:?TRACKFLOW_API_KEY is required (the API key for the write endpoints, the demo key published in the README)}"
+      # Database: SQLite file on the named volume
+      - Database__Provider=Sqlite
+      - ConnectionStrings__DefaultConnection=Data Source=/data/trackflow.db
+      # Demo mode: sample data, daily reset (UTC hour)
+      - Demo__Enabled=${DEMO_ENABLED:-true}
+      - Demo__ResetHourUtc=${DEMO_RESET_HOUR_UTC:-3}
+      # Client address behind the tunnel (safe only because the port is bound to 127.0.0.1 above)
+      - Proxy__TrustForwardedHeaders=${PROXY_TRUST_FORWARDED_HEADERS:-true}
+      - Proxy__ForwardedForHeader=${PROXY_FORWARDED_FOR_HEADER:-X-Forwarded-For}
+      # Per client address and window; writes are everything except GET, HEAD and OPTIONS
+      - RateLimit__Enabled=${RATE_LIMIT_ENABLED:-true}
+      - RateLimit__PermitLimit=${RATE_LIMIT_PERMITS:-300}
+      - RateLimit__WriteLimit=${RATE_LIMIT_WRITES:-30}
+      - RateLimit__WindowSeconds=${RATE_LIMIT_WINDOW_SECONDS:-60}
+      # Resource caps
+      - Limits__MaxWorkOrderQuantity=${LIMIT_MAX_QUANTITY:-200}
+      - Limits__MaxLiveWorkOrders=${LIMIT_MAX_LIVE_WORK_ORDERS:-30}
+      - Limits__MaxStoredSerialNumbers=${LIMIT_MAX_STORED_SERIALS:-5000}
+      - Limits__MaxRequestBodyBytes=${LIMIT_MAX_BODY_BYTES:-65536}
+      # Keep the .NET runtime small: no background GC thread, no JIT profiling overhead
+      - DOTNET_gcConcurrent=0
+      - DOTNET_TieredPGO=0
+    volumes:
+      - demodata:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: ${DEMO_MEMORY_LIMIT:-512m}
+    healthcheck:
+      # The aspnet image has no curl or wget; bash can open the socket itself. Healthy when /health/ready answers 200.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  demodata:

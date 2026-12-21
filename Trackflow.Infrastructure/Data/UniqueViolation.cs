@@ -58,8 +58,7 @@ public static class UniqueViolationExtensions
                 case SqlException { Number: SqlServerUniqueIndex or SqlServerUniqueConstraint } sql
                     when constraintNames.Any(n => sql.Message.Contains($"'{n}'", StringComparison.Ordinal)):
                     return true;
-                // SqliteException derives from DbException (this project does not reference the SQLite package); its
-                // ErrorCode is an HRESULT, so the message ("SQLite Error 19: 'UNIQUE constraint failed: Table.Column'") is what identifies it
+                // SqliteException derives from DbException; its ErrorCode is an HRESULT, so the message ("SQLite Error 19: 'UNIQUE constraint failed: Table.Column'") is what identifies it
                 case DbException sqlite when sqliteColumn.IsMatch(sqlite.Message):
                     return true;
             }

@@ -3,6 +3,26 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.5.0] - 2026-12-21
+
+### Added
+- Selectable database provider: `Database:Provider` is `SqlServer` (default, unchanged) or `Sqlite`; any other value stops the start. SQLite gets its schema from the model (`EnsureCreated`) and, on every connection, WAL mode, a busy timeout (`Database:SqliteBusyTimeoutSeconds`, default 5, also the EF command timeout because Microsoft.Data.Sqlite retries a busy statement until then), `foreign_keys=ON` and `synchronous=NORMAL`. A write that cannot get SQLite's write lock in time answers 503 with `Retry-After` (409 when it went through a parent lock and ran out of retries) instead of 500. The parent lock now also retries SQLite lock timeouts, and begins its transaction inside the retry (SQLite takes the write lock at BEGIN, so a busy database fails there).
+- Demo mode (`Demo:Enabled`, default off): seeds one fictional customer, product, a work order taken through print, verify and aggregation, and a fresh work order, all through the existing services with valid GS1 numbers on the GS1 example company prefix; resets the database once a day at `Demo:ResetHourUtc` (UTC, injectable clock). On SQLite the new database is built in a second file and swapped in with one rename while a gate refuses new requests (503 with `Retry-After`) and waits for running ones; on SQL Server the reset refuses to run unless `Demo:AllowResetOnSqlServer=true`, then drops and recreates the database in place. Seeding only happens when no customer exists besides the model seed (deleted customers count).
+- Abuse limits, all off by default: per-client-address rate limiting with the built-in rate limiter (`RateLimit:*`, a general and a stricter write limit, 429 as `application/problem+json` with `Retry-After`, health endpoints exempt, IPv6 counted per /64); forwarded client address only with `Proxy:TrustForwardedHeaders=true` and only from loopback or private peers (`X-Forwarded-For`, rightmost entry, or `CF-Connecting-IP` via `Proxy:ForwardedForHeader`); `Limits:MaxWorkOrderQuantity`, `Limits:MaxLiveWorkOrders`, `Limits:MaxStoredSerialNumbers` (deleted serials count) answering 400 with the reason, and `Limits:MaxRequestBodyBytes` (413).
+- `GET /` redirects to the Swagger UI. In demo mode the Swagger description says that this is a public demo of a simulation, that the data is reset daily and how to authorise.
+- `docker-compose.demo.yml`: one container, SQLite on a named volume, Production environment, demo mode and limits on, key and port from the environment (`TRACKFLOW_API_KEY` required), bound to 127.0.0.1, healthcheck, memory limit, log rotation, read-only root file system. `.env.example` lists the variables.
+- `scripts/race-check.sh -d sqlite -V <volume> [-l <container>]`: the same integrity checks against the SQLite file of the demo stack (and a count of "database is locked" log lines).
+- Tests: provider selection and SQLite settings, concurrent HTTP load on a real SQLite file (duplicates, parent locks, SSCC allocation, a write lock held by another process), demo seed, schedule, reset, gate and SQL Server guard, rate limit and proxy header behaviour, resource limits.
+
+### Changed
+- The `Dockerfile` builds on the build machine's architecture and produces an image for `linux/amd64` and `linux/arm64`, and the container runs as the non-root `app` user (UID 1654); `/data` is owned by that user.
+- `ParentLockPolicy.Default.IsRetryable` is `IsLockConflict` (deadlock victim or SQLite busy) instead of `IsDeadlock`.
+- When `Limits:MaxRequestBodyBytes` is set, a rejected oversized body answers 413 as problem details instead of the 500 that the exception handler middleware would produce.
+
+### Limitations
+- The SQLite deployment differs from SQL Server: one writer at a time, text column lengths are not enforced by the database, text comparison is case sensitive, no migrations, `synchronous=NORMAL` (the last transactions can be lost on power failure). The race check passes against it, but that is not a production claim.
+- Rate limits are per client address and only as good as the proxy that supplies it; the demo key is public by design.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

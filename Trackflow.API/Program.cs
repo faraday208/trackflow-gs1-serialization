@@ -4,25 +4,55 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Trackflow.API.Authentication;
+using Trackflow.API.Demo;
+using Trackflow.API.Hosting;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
 using Trackflow.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Database
+// Configuration sections (every one is optional; the defaults leave the behaviour unchanged)
+T Bind<T>(string section) where T : new() => builder.Configuration.GetSection(section).Get<T>() ?? new T();
+
+var databaseOptions = Bind<DatabaseOptions>(DatabaseOptions.SectionName);
+var demoOptions = Bind<DemoOptions>(DemoOptions.SectionName);
+var rateLimitOptions = Bind<RateLimitOptions>(RateLimitOptions.SectionName);
+var proxyOptions = Bind<ProxyOptions>(ProxyOptions.SectionName);
+var limitsOptions = Bind<LimitsOptions>(LimitsOptions.SectionName);
+databaseOptions.Validate();
+demoOptions.Validate();
+rateLimitOptions.Validate();
+proxyOptions.Validate();
+limitsOptions.Validate();
+
+// Database: SQL Server (default) or SQLite
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
+builder.Services.AddTrackflowDatabase(connectionString, databaseOptions);
+
+if (limitsOptions.MaxRequestBodyBytes is { } maxBody)
 {
-    throw new InvalidOperationException(
-        "ConnectionStrings:DefaultConnection is not configured. " +
-        "Supply it via the ConnectionStrings__DefaultConnection environment variable or user-secrets.");
+    builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = maxBody);
+    builder.Services.AddExceptionHandler<RequestRejectedExceptionHandler>(); // an oversized body answers 413, not 500
 }
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(connectionString));
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(limitsOptions.ToWorkOrderLimits());
+builder.Services.AddTrackflowForwardedHeaders(proxyOptions);
+builder.Services.AddTrackflowRateLimiting(rateLimitOptions);
+
+if (demoOptions.Enabled)
+{
+    builder.Services.AddSingleton(databaseOptions);
+    builder.Services.AddSingleton(demoOptions);
+    builder.Services.AddSingleton<DemoResetGate>();
+    builder.Services.AddSingleton<DemoSeeder>();
+    builder.Services.AddSingleton<IDemoReset, DemoDatabaseReset>();
+    builder.Services.AddHostedService<DemoResetService>();
+}
 
 // Services
 builder.Services.AddScoped<CustomerService>();
@@ -55,6 +85,7 @@ builder.Services.AddControllers();
 // A request that loses a concurrency race and exhausts its internal retries answers 409 instead of 500
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<Trackflow.API.ConcurrencyConflictExceptionHandler>();
+builder.Services.AddExceptionHandler<DatabaseBusyExceptionHandler>(); // SQLite "database is locked" -> 503
 
 // Health Checks
 builder.Services.AddHealthChecks()
@@ -72,7 +103,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "Trackflow API",
         Version = "v1",
-        Description = "GS1 serialization and aggregation simulation API"
+        Description = demoOptions.Enabled ? DemoText.SwaggerDescription : "GS1 serialization and aggregation simulation API"
     });
 
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
@@ -113,8 +144,29 @@ using (var scope = app.Services.CreateScope())
                 attempt, StartupRetry.FindSqlException(e)?.Number, delay.TotalSeconds, e.GetBaseException().Message));
     }
     else
+    {
+        if (databaseOptions.ResolveProvider() == DatabaseProvider.Sqlite)
+            DatabaseSetup.EnsureSqliteDirectory(connectionString!); // the volume mount point can be empty on first start
         db.Database.EnsureCreated();
+    }
+
+    if (demoOptions.Enabled)
+    {
+        if (databaseOptions.ResolveProvider() == DatabaseProvider.SqlServer && !demoOptions.AllowResetOnSqlServer)
+            app.Logger.LogWarning(
+                "Demo mode is on with the SQL Server provider: the daily reset is DISABLED until " +
+                "Demo:AllowResetOnSqlServer=true (it drops and recreates the database).");
+
+        if (scope.ServiceProvider.GetRequiredService<DemoSeeder>().SeedIfEmptyAsync(db).GetAwaiter().GetResult())
+            app.Logger.LogInformation("Demo mode: sample data created");
+    }
 }
+
+// Client address, demo reset gate and rate limits come first: a rejected request costs as little as possible
+app.UseTrackflowForwardedHeaders(proxyOptions);
+if (demoOptions.Enabled)
+    app.UseMiddleware<DemoResetMiddleware>();
+app.UseTrackflowRateLimiting(rateLimitOptions);
 
 // Swagger
 app.UseSwagger();
@@ -128,6 +180,9 @@ app.UseExceptionHandler();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
+// The landing page is the Swagger UI
+app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 
 // Health check endpoints
 var healthCheckOptions = new HealthCheckOptions

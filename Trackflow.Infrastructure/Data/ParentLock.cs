@@ -26,8 +26,14 @@ public sealed record ParentLockPolicy(int MaxAttempts, Func<Exception, bool> IsR
 
     public static ParentLockPolicy Default { get; } = new(
         MaxAttempts: 4,
-        IsRetryable: IsDeadlock,
+        IsRetryable: IsLockConflict,
         Backoff: attempt => TimeSpan.FromMilliseconds(Random.Shared.Next(10, 40) * attempt));
+
+    /// <summary>
+    /// A failure worth running the transaction again: a SQL Server deadlock victim or a SQLite lock that outlasted the
+    /// busy timeout (see <see cref="SqliteBusy"/>).
+    /// </summary>
+    public static bool IsLockConflict(Exception exception) => IsDeadlock(exception) || SqliteBusy.IsBusy(exception);
 
     /// <summary>SQL Server error 1205, possibly wrapped in a DbUpdateException or an execution strategy exception.</summary>
     public static bool IsDeadlock(Exception exception)
@@ -110,18 +116,18 @@ public static class ParentLockExtensions
                     context.ChangeTracker.Clear();
 
                 Exception? victim;
-                await using (var transaction = await context.Database.BeginTransactionAsync())
+                try
                 {
-                    try
-                    {
-                        var result = await RunLockedAsync<TParent, TResult>(context, parentId, work, onParentMissing);
-                        await transaction.CommitAsync();
-                        return result;
-                    }
-                    catch (Exception ex) when (policy.IsRetryable(ex))
-                    {
-                        victim = ex; // disposing the transaction rolls it back before the backoff
-                    }
+                    // Beginning the transaction is inside the try: SQLite takes its write lock at BEGIN, so a busy
+                    // database fails here, and that has to be retried like a deadlock
+                    await using var transaction = await context.Database.BeginTransactionAsync();
+                    var result = await RunLockedAsync<TParent, TResult>(context, parentId, work, onParentMissing);
+                    await transaction.CommitAsync();
+                    return result;
+                }
+                catch (Exception ex) when (policy.IsRetryable(ex))
+                {
+                    victim = ex; // the transaction (if it was begun) is rolled back by its disposal before the backoff
                 }
 
                 if (attempt >= policy.MaxAttempts)

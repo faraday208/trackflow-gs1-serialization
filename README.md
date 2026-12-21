@@ -51,7 +51,7 @@ A serial number moves through `Generated → Printed → Verified / Rejected →
 ```
 Trackflow.Domain          Entities: Customer, Product, WorkOrder, SerialNumber, PackingUnit
 Trackflow.Application     GS1 logic (check digits, element strings, SSCC, DataMatrix) and services
-Trackflow.Infrastructure  EF Core DbContext, entity configurations, migrations (SQL Server)
+Trackflow.Infrastructure  EF Core DbContext, entity configurations, migrations (SQL Server; the live demo uses SQLite)
 Trackflow.Shared          DTOs and enums shared by the API and the client
 Trackflow.API             ASP.NET Core Web API, Swagger, health checks
 Trackflow.Client          Windows Forms operator client that talks to the API
@@ -93,7 +93,7 @@ The quickest way is the walkthrough script, which runs the whole flow shown in t
 scripts/demo.sh
 ```
 
-`scripts/race-check.sh` is the concurrency proof: against the running stack it fires deletes and creates of parent and child at the same moment (checking SQL Server for orphans: live rows under soft-deleted parents), simultaneous creates with the same GLN or GTIN (exactly one wins, the other gets 400), and simultaneous aggregations of several work orders of one company (no duplicate SSCC). It exits non-zero on any integrity violation, 5xx or unexpected answer.
+`scripts/race-check.sh` is the concurrency proof: against the running stack it fires deletes and creates of parent and child at the same moment (checking SQL Server, or the SQLite file of the demo stack with `-d sqlite`, for orphans: live rows under soft-deleted parents), simultaneous creates with the same GLN or GTIN (exactly one wins, the other gets 400), and simultaneous aggregations of several work orders of one company (no duplicate SSCC). It exits non-zero on any integrity violation, 5xx or unexpected answer.
 
 Or explore the endpoints in Swagger UI:
 
@@ -159,7 +159,7 @@ dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 
 The API tests (authentication and every controller) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation. The printer and camera simulations fail units at random and the random source is not injectable, so their tests assert the invariants that hold for every outcome (status matches the reported result, counts add up) and use tampered barcodes and the manual retry for the deterministic paths.
 
-Measured line coverage is about 99% and branch coverage about 94% (535 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code, one private defensive guard and one unreachable branch. The Windows Forms client (`Trackflow.Client`) is not covered. SQLite stands in for SQL Server, so locking and deadlock behaviour on SQL Server is not measured by these tests (see `scripts/race-check.sh`). To reproduce the measurement:
+Measured line coverage is about 99% and branch coverage about 94% (636 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
 
 ```bash
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverage" --results-directory TestResults \
@@ -167,6 +167,54 @@ dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverag
 ```
 
 The report is `TestResults/<guid>/coverage.cobertura.xml` (git-ignored).
+
+## Live demo
+
+A public instance of the demo runs at https://trackflow.ahmetfarukalacam.com. The landing page is the Swagger UI. Everything that only reads (GET) works without a key; to create, change or delete data click **Authorize** and enter the demo API key: `demo-ab4179597d26d177e9b2cc36`. The key is published here on purpose: the instance is a shared sandbox whose data is thrown away every day, and the limits below protect it, not the key.
+
+It is the same code as the default stack, with a few switches (the sections below are the details):
+
+- **Database:** SQLite instead of SQL Server, because SQL Server does not run on the small ARM64 server that hosts it.
+- **Sample data:** one fictional customer (`Example Pharma Ltd. (fictional demo company)`), one product, one work order that has been printed, verified and aggregated (so labels, the DataMatrix symbol and the EPCIS export have something to show) and one fresh work order to run yourself. The GLN and GTIN are valid GS1 numbers built with the project's own check digit code on the company prefix `0614141`, the example prefix of the GS1 General Specifications.
+- **Daily reset:** at 03:00 UTC the database is recreated and the sample data is created again. Everything visitors added is gone, and so are the ids of the sample data. The new database is built beside the old one and swapped in with one rename, so a failed reset leaves the old data in place. While it is swapped in (well under a second, plus the time running requests need to finish) requests get `503` with `Retry-After`, never a `500`. The simulated line state (PLC start and stop) is held in memory and is not part of the database.
+- **Limits** (the values of `docker-compose.demo.yml`; all configurable): 300 requests and 30 write requests (everything except GET, HEAD, OPTIONS) per client address and minute, answered with `429` (`application/problem+json`, `Retry-After`); health endpoints are exempt. A work order has at most 200 units, at most 30 work orders exist at a time, at most 5,000 serial numbers are stored (deleted ones count: they stay in the database), a request body is at most 64 KB (`413` above that). A limit hit by a work order request answers `400` with the reason.
+
+### Running the demo stack
+
+```bash
+export TRACKFLOW_API_KEY=demo-ab4179597d26d177e9b2cc36
+docker compose -f docker-compose.demo.yml up -d --build
+```
+
+One `api` container, the SQLite file on the named volume `demodata` (`/data/trackflow.db`), `ASPNETCORE_ENVIRONMENT=Production`, the host port bound to `127.0.0.1` only (default `5201`), `restart: unless-stopped`, a healthcheck on `/health/ready`, a memory limit and rotated logs. The container runs as the non-root `app` user (UID 1654) with a read-only root file system. HTTPS comes from a reverse proxy or a Cloudflare Tunnel in front of it (for example cloudflared forwarding to `http://127.0.0.1:5201`). The compose file refuses to start without `TRACKFLOW_API_KEY`. The image builds for `linux/amd64` and `linux/arm64` (`docker buildx build --platform linux/arm64 -f Trackflow.API/Dockerfile .`): the build stage runs on the build machine and the published output is architecture independent apart from the native SQLite libraries, which ship for both.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TRACKFLOW_API_KEY` | none, required | API key of the write endpoints; the demo key published above |
+| `DEMO_PORT` | `5201` | host port on `127.0.0.1` |
+| `DEMO_ENABLED` | `true` | demo mode: sample data, daily reset, demo text in Swagger |
+| `DEMO_RESET_HOUR_UTC` | `3` | UTC hour of the daily reset |
+| `PROXY_TRUST_FORWARDED_HEADERS` | `true` | take the client address from the proxy headers (see below) |
+| `PROXY_FORWARDED_FOR_HEADER` | `X-Forwarded-For` | header with the client address; `CF-Connecting-IP` also works behind Cloudflare |
+| `RATE_LIMIT_ENABLED` | `true` | per-client-address rate limits |
+| `RATE_LIMIT_PERMITS` / `RATE_LIMIT_WRITES` / `RATE_LIMIT_WINDOW_SECONDS` | `300` / `30` / `60` | requests, write requests and window |
+| `LIMIT_MAX_QUANTITY` | `200` | largest work order quantity (the built-in maximum of 10,000 always applies) |
+| `LIMIT_MAX_LIVE_WORK_ORDERS` | `30` | largest number of work orders that are not deleted |
+| `LIMIT_MAX_STORED_SERIALS` | `5000` | largest number of stored serial numbers, deleted ones included |
+| `LIMIT_MAX_BODY_BYTES` | `65536` | largest request body |
+| `DEMO_MEMORY_LIMIT` | `512m` | container memory limit |
+
+**Client address behind the tunnel.** The rate limits are per client address, so the API must know it. With `Proxy:TrustForwardedHeaders=true` it uses the forwarded header, but only on requests whose direct peer is a loopback or private address (the tunnel daemon on the same host, or the Docker bridge gateway when the port is published). It uses `X-Forwarded-For` with a forward limit of 1, which means the rightmost entry: Cloudflare appends the address it saw to whatever the client sent, so a value a client prepends is ignored. `CF-Connecting-IP`, which Cloudflare overwrites at its edge, can be selected instead. The trust is a matter of network position, not of the header: anything that can reach the port from a private address can pick its own client address, so the port must stay bound to `127.0.0.1` and only the tunnel may talk to it. Without the option the peer address is used, which behind a proxy puts all visitors in one bucket. IPv6 clients are counted per /64.
+
+**What differs from the SQL Server stack.**
+
+- Writes are serialized by SQLite (one writer at a time), and the parent locks of the services become a database-wide write lock (the SQLite driver takes the write lock when a transaction begins). That cannot deadlock and keeps the same integrity guarantees, but write throughput is lower. A write that cannot get the lock within `Database:SqliteBusyTimeoutSeconds` (5) answers `503` (plain writes) or, after the parent lock's retries, `409`; reads are never blocked (WAL mode).
+- SQLite does not enforce the maximum lengths of text columns that SQL Server does; the request body limit bounds them in the demo. Text comparison is case sensitive (identifiers here are digits).
+- The schema is created from the model on first start; EF migrations are not used, so a schema change needs a new database (the daily reset creates one anyway).
+- `synchronous=NORMAL` in WAL mode cannot corrupt the database, but after a power loss the most recent transactions can be missing. The data is recreated every day.
+- The SQLite file must be on a local file system (WAL does not work on network shares).
+
+The same integrity checks as for SQL Server run against it: `scripts/race-check.sh -d sqlite -V <volume> -l <container> -u http://127.0.0.1:5201` (see the script header; the rate limit and the work order limits must be off or raised for a load of that size, for example `RATE_LIMIT_ENABLED=false DEMO_ENABLED=false`).
 
 ## EPCIS 2.0 export
 
@@ -202,6 +250,27 @@ This is a validation against the JSON schema only. The document was not checked 
 
 Nothing secret is stored in the repository. The API reads its connection string from the `ConnectionStrings__DefaultConnection` environment variable, which Docker Compose builds from `.env`. To run the API outside Docker, set that variable or use `dotnet user-secrets`.
 
+Settings use the usual ASP.NET Core configuration (environment variable `Section__Key`). Everything below is optional; the defaults leave the SQL Server behaviour unchanged.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Database:Provider` | `SqlServer` | `SqlServer` or `Sqlite` (case-insensitive); anything else stops the start. The connection string stays `ConnectionStrings:DefaultConnection` (`Data Source=/data/trackflow.db` for SQLite) |
+| `Database:SqliteBusyTimeoutSeconds` | `5` | SQLite: how long a writer waits for the write lock; also the command timeout |
+| `Demo:Enabled` | `false` | demo mode: seeds sample data when the database has none, daily reset, demo text in Swagger |
+| `Demo:ResetHourUtc` | `3` | UTC hour of the daily reset |
+| `Demo:AllowResetOnSqlServer` | `false` | the reset drops and recreates the database; on SQL Server it refuses to run unless this is `true` (set it only for a database that holds nothing but demo data) |
+| `Demo:ResetDrainTimeoutSeconds` / `Demo:ResetRetryMinutes` | `30` / `15` | how long a reset waits for running requests; delay before a failed reset is tried again |
+| `RateLimit:Enabled` | `false` | per-client-address rate limits |
+| `RateLimit:PermitLimit` / `WriteLimit` / `WindowSeconds` | `300` / `30` / `60` | requests and write requests per address and window |
+| `Proxy:TrustForwardedHeaders` | `false` | use the forwarded client address, from loopback and private peers only |
+| `Proxy:ForwardedForHeader` | `X-Forwarded-For` | header with the client address |
+| `Limits:MaxWorkOrderQuantity` | unset | largest work order quantity (never above the built-in 10,000) |
+| `Limits:MaxLiveWorkOrders` | unset | largest number of work orders that are not deleted |
+| `Limits:MaxStoredSerialNumbers` | unset | largest number of stored serial numbers, deleted ones included |
+| `Limits:MaxRequestBodyBytes` | unset (Kestrel default, about 30 MB) | largest request body; above it the answer is `413` |
+
+The work order limits are checked inside the lock of the product row. On SQLite that transaction holds the single write lock, so the limit is exact; on SQL Server two requests for different products can pass the check at the same moment, so it can be exceeded by the number of simultaneous requests.
+
 ### Authentication
 
 Every endpoint that writes (POST, PUT, PATCH, DELETE) requires an API key in the `X-Api-Key` header. It is a standard ASP.NET Core authentication scheme (`ApiKey`) plus a fallback authorization policy, so a new write endpoint is protected by default. A missing or wrong key answers `401` with a generic `application/problem+json` body and `WWW-Authenticate: ApiKey`. The key is compared in constant time and never logged.
@@ -222,13 +291,15 @@ Without a key the behaviour depends on the environment: in `Development` (what `
 ## Limitations
 
 - Printer, camera and PLC are simulations; line state is kept in memory and is lost on restart.
-- Authentication is one shared API key for all write endpoints: no users, no roles, no per-client keys, no key rotation without a restart, no rate limiting, and reads are open. It is demo-grade protection, not an identity system. The key travels in a header, so use HTTPS when the API is reachable beyond localhost (the compose stack serves plain HTTP). There is no multi-tenancy.
+- Authentication is one shared API key for all write endpoints: no users, no roles, no per-client keys, no key rotation without a restart, and reads are open. Rate limiting exists but is off by default and per client address only (see Live demo); the address is only as trustworthy as the proxy in front of the API, and a visitor with many addresses is not slowed down further. It is demo-grade protection, not an identity system. The key travels in a header, so use HTTPS when the API is reachable beyond localhost (the compose stack serves plain HTTP). There is no multi-tenancy.
 - Deleting is a soft delete: rows get `IsDeleted` / `DeletedAt` and disappear from the API, but stay in the database. There is no endpoint to list or restore them and no audit trail of who deleted what.
 - Parent/child integrity under soft delete is protected by a lock on the parent row (customer, product, work order), so concurrent delete and create requests cannot leave a live child under a deleted parent. The other half of the database's old guarantees is unchanged: status updates from print, verify and the PLC simulation are not serialized against a delete and may touch a row that was just deleted.
 - SSCC serial references are reserved from a counter per company prefix (7 digits, taken from the customer GLN), so concurrent aggregations never collide, but the numbering has gaps (a block is reserved per request, and references of soft-deleted packing units are never reused). A prefix has 999,999,999 references; when they run out the request is rejected with a validation error. Customers whose GLNs share a prefix share the counter.
 - Work order status changes are validated only for being a defined status (`Created`, `InProgress`, `Completed`, `Cancelled`); there are no transition rules, and the PLC start refuses only `Completed` and `Cancelled` work orders. The PLC stop does not change the work order status (there is no paused status).
 - The EPCIS export is derived from state at request time: no event store, no capture interface (`POST /events`), no query interface, no history (a manually retried serial shows only its last inspection, a reset erases the events), no sensor, transformation, association or transaction events, no shipping or receiving events. All events use one location (the customer's GLN) as a simplification. Timestamps backfilled by the migration are approximations. Validated against the JSON schema only, not against the SHACL shapes, and not certified.
 - Migrations are applied automatically at startup, which suits a demo but not a production deployment.
+- The live demo runs on SQLite, not SQL Server (see Live demo for what differs): one writer at a time, no enforced text column lengths, case-sensitive text comparison, a schema created from the model instead of migrations, `synchronous=NORMAL`. The SQLite path was exercised with the same race check as SQL Server, but a load of that size is not a measure of what a busy site would need; a single SQLite file is not a production database for this system. The demo reset is atomic only for SQLite (new file swapped in); on SQL Server (opt-in) it drops and recreates the database in place.
+- The demo limits bound the growth of the data but are not a security boundary: the demo key is public, all visitors share all data, and anyone can delete or change anything between two resets. The customer and product tables have no cap beyond the write rate limit.
 
 ## License
 

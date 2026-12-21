@@ -15,10 +15,13 @@ public class WorkOrderService
     private const int MaxLotNumberLength = 20;
     private const int MaxQuantity = 10_000;
 
-    public WorkOrderService(AppDbContext context, GS1Service gs1Service)
+    private readonly WorkOrderLimits _limits;
+
+    public WorkOrderService(AppDbContext context, GS1Service gs1Service, WorkOrderLimits? limits = null)
     {
         _context = context;
         _gs1Service = gs1Service;
+        _limits = limits ?? WorkOrderLimits.None;
     }
 
     public async Task<List<WorkOrderDto>> GetAllAsync()
@@ -155,8 +158,9 @@ public class WorkOrderService
     {
         if (dto.Quantity <= 0)
             throw new ArgumentException("Quantity must be greater than 0");
-        if (dto.Quantity > MaxQuantity)
-            throw new ArgumentException($"Quantity must be at most {MaxQuantity}");
+        var maxQuantity = Math.Min(MaxQuantity, _limits.MaxQuantity ?? MaxQuantity);
+        if (dto.Quantity > maxQuantity)
+            throw new ArgumentException($"Quantity must be at most {maxQuantity}");
         if (dto.BoxCapacity <= 0)
             throw new ArgumentException("Box capacity must be greater than 0");
         if (dto.PalletCapacity <= 0)
@@ -176,6 +180,8 @@ public class WorkOrderService
             var product = await _context.Products
                 .Include(p => p.Customer)
                 .FirstAsync(p => p.Id == dto.ProductId);
+
+            await EnforceCapacityAsync(dto.Quantity);
 
             // A serial number is unique per GTIN, forever: it may already be printed on a physical item, so ranges of
             // deleted work orders (and of deleted product rows that carried the same GTIN) stay reserved. That is why this
@@ -254,6 +260,26 @@ public class WorkOrderService
                 CreatedAt = workOrder.CreatedAt
             };
         }, onParentMissing: () => throw new ArgumentException("Product not found"));
+    }
+
+    /// <summary>
+    /// The optional capacity limits of <see cref="WorkOrderLimits"/> (a public demo must not grow without bound).
+    /// The counts run inside the product lock transaction. On SQLite that transaction holds the single write lock, so
+    /// the check is exact; on SQL Server two work orders for different products can pass it at the same moment, so
+    /// the limit may be exceeded by the number of simultaneous requests (it is a guard rail, not an invariant).
+    /// </summary>
+    private async Task EnforceCapacityAsync(int quantity)
+    {
+        if (_limits.MaxLiveWorkOrders is { } maxLive && await _context.WorkOrders.CountAsync() >= maxLive)
+            throw new ArgumentException(
+                $"The limit of {maxLive} work orders is reached. Delete a work order before creating another.");
+
+        // Soft-deleted serials still occupy storage (and stay reserved), so they are counted too
+        if (_limits.MaxStoredSerialNumbers is { } maxStored
+            && await _context.SerialNumbers.IgnoreQueryFilters().CountAsync() + (long)quantity > maxStored)
+            throw new ArgumentException(
+                $"The storage limit of {maxStored} serial numbers (deleted work orders included) would be exceeded. " +
+                "Create a smaller work order; the demo data is reset daily.");
     }
 
     public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status)
