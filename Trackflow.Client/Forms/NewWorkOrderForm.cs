@@ -26,7 +26,6 @@ public class NewWorkOrderForm : Form
         MinimizeBox = false;
 
         var y = 20;
-        var labelWidth = 120;
         var inputX = 140;
         var inputWidth = 270;
 

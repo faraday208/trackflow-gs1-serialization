@@ -23,7 +23,7 @@ public class HealthAndGs1ControllerTests
             services.AddHealthChecks().Add(new HealthCheckRegistration("stub", _ => new StubCheck(status, exception), null, tags))))
             .CreateClient();
 
-    // --- /api/health ---
+    // --- /health, /health/ready, /health/live ---
 
     [Fact]
     public async Task Health_Healthy_Is200_WithBothChecks_ReadableByTheSharedDto()
@@ -31,7 +31,7 @@ public class HealthAndGs1ControllerTests
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
-        var report = await (await client.GetAsync("/api/health")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
+        var report = await (await client.GetAsync("/health")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
 
         Assert.Equal("Healthy", report.Status);
         Assert.Equal(new[] { "api", "database" }, report.Checks.Select(c => c.Name).OrderBy(n => n));
@@ -39,6 +39,8 @@ public class HealthAndGs1ControllerTests
         Assert.EndsWith("ms", report.TotalDuration);
         Assert.True(report.Timestamp > DateTime.UtcNow.AddMinutes(-5));
         Assert.Equal("API is running", report.Checks.Single(c => c.Name == "api").Description);
+        Assert.Equal(new[] { "api", "ready" }, report.Checks.Single(c => c.Name == "api").Tags.OrderBy(t => t));
+        Assert.Contains("db", report.Checks.Single(c => c.Name == "database").Tags);
     }
 
     [Fact]
@@ -47,20 +49,18 @@ public class HealthAndGs1ControllerTests
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient();
 
-        var ready = await (await client.GetAsync("/api/health/ready")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
-        var live = await (await client.GetAsync("/api/health/live")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
-        var db = await (await client.GetAsync("/api/health/database")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
+        var ready = await (await client.GetAsync("/health/ready")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
+        var live = await (await client.GetAsync("/health/live")).ExpectAsync<HealthReportDto>(HttpStatusCode.OK);
 
         Assert.Equal(new[] { "api", "database" }, ready.Checks.Select(c => c.Name).OrderBy(n => n));
         Assert.Equal(new[] { "api" }, live.Checks.Select(c => c.Name));
-        Assert.Equal(new[] { "database" }, db.Checks.Select(c => c.Name));
     }
 
     [Theory]
-    [InlineData("/api/health", HealthStatus.Unhealthy)]
-    [InlineData("/api/health", HealthStatus.Degraded)]
-    [InlineData("/api/health/ready", HealthStatus.Unhealthy)]
-    [InlineData("/api/health/database", HealthStatus.Unhealthy)]
+    [InlineData("/health", HealthStatus.Unhealthy)]
+    [InlineData("/health", HealthStatus.Degraded)]
+    [InlineData("/health/ready", HealthStatus.Unhealthy)]
+    [InlineData("/health/live", HealthStatus.Unhealthy)]
     public async Task Health_WhenACheckIsNotHealthy_Is503_WithThatCheckInTheBody(string path, HealthStatus status)
     {
         using var factory = new ApiFactory(null);
@@ -68,7 +68,9 @@ public class HealthAndGs1ControllerTests
 
         var response = await client.GetAsync(path);
 
-        var report = await response.ExpectAsync<HealthReportDto>(HttpStatusCode.ServiceUnavailable);
+        // Degraded maps to 200 in the default status mapping of the health check middleware, Unhealthy to 503
+        var expected = status == HealthStatus.Unhealthy ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
+        var report = await response.ExpectAsync<HealthReportDto>(expected);
         Assert.Equal(status.ToString(), report.Status);
         Assert.Equal(status.ToString(), report.Checks.Single(c => c.Name == "stub").Status);
     }
@@ -79,10 +81,9 @@ public class HealthAndGs1ControllerTests
         using var factory = new ApiFactory(null);
         using var client = ClientWithCheck(factory, HealthStatus.Unhealthy, ["db"]);
 
-        var response = await client.GetAsync("/api/health/live");
+        var response = await client.GetAsync("/health/live");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/health/database")).StatusCode);
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public class HealthAndGs1ControllerTests
         using var client = ClientWithCheck(factory, HealthStatus.Unhealthy, ["db", "ready", "api"],
             new InvalidOperationException("connection string Server=secret-host;Password=hunter2"));
 
-        foreach (var path in new[] { "/api/health", "/health" })
+        foreach (var path in new[] { "/health", "/health/ready", "/health/live" })
         {
             var response = await client.GetAsync(path);
             var body = await response.Content.ReadAsStringAsync();
@@ -103,8 +104,6 @@ public class HealthAndGs1ControllerTests
             Assert.DoesNotContain("secret-host", body);
         }
     }
-
-    // --- /health (middleware endpoints) ---
 
     [Fact]
     public async Task HealthEndpoints_Return200_WithCamelCaseJson()
@@ -119,6 +118,35 @@ public class HealthAndGs1ControllerTests
         Assert.Equal(2, all.GetProperty("checks").GetArrayLength());
         Assert.Equal(1, live.GetProperty("checks").GetArrayLength());
         Assert.Equal("api", live.GetProperty("checks")[0].GetProperty("name").GetString());
+    }
+
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/health/ready")]
+    [InlineData("/health/live")]
+    public async Task HealthEndpoints_AnswerHead_AndRejectOtherMethods(string path)
+    {
+        // Uptime monitors probe with HEAD; it must keep working although only GET is in the OpenAPI document
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+
+        var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, path));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+
+        await ApiTestHelpers.AssertProblemAsync(await client.PostAsync(path, null), HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Theory]
+    [InlineData("/api/health")]
+    [InlineData("/api/health/ready")]
+    [InlineData("/api/health/live")]
+    [InlineData("/api/health/database")]
+    public async Task RemovedApiHealthRoutes_Answer404ProblemDetails(string path)
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+
+        await ApiTestHelpers.AssertProblemAsync(await client.GetAsync(path), HttpStatusCode.NotFound);
     }
 
     // --- /api/gs1/parse ---

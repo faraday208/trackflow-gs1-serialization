@@ -91,6 +91,27 @@ public class OpenApiDocumentTests
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/health/ready")]
+    [InlineData("/health/live")]
+    public async Task Health_endpoints_are_documented_with_the_report_schema_for_200_and_503(string path)
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+        var doc = await LoadAsync(client);
+
+        var operation = doc.GetProperty("paths").GetProperty(path).GetProperty("get");
+        Assert.Equal("Health", operation.GetProperty("tags")[0].GetString());
+        foreach (var status in new[] { "200", "503" })
+        {
+            var schema = operation.GetProperty("responses").GetProperty(status).GetProperty("content")
+                .GetProperty("application/json").GetProperty("schema");
+            Assert.Equal("#/components/schemas/HealthReportDto", schema.GetProperty("$ref").GetString());
+        }
+        Assert.False(doc.GetProperty("paths").TryGetProperty("/api/health", out _));
+    }
+
     [Fact]
     public async Task Security_scheme_is_declared_and_exactly_the_write_operations_require_it()
     {

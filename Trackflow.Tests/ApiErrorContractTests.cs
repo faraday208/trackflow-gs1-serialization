@@ -261,7 +261,7 @@ public class ApiErrorContractTests
     [InlineData("GET", "/api/nope")]
     [InlineData("GET", "/api/customers/not-a-guid")]
     [InlineData("DELETE", "/api/products/not-a-guid")]
-    [InlineData("PUT", "/api/health")]   // exists as GET only: 405
+    [InlineData("GET", "/api/health")]   // removed in 2.0: the health checks live at /health
     public async Task UnmatchedRouteAndBadIdSegment_AreProblemDetails(string method, string route)
     {
         using var factory = new ApiFactory(null);
@@ -269,8 +269,7 @@ public class ApiErrorContractTests
 
         var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), route));
 
-        var expected = route == "/api/health" ? HttpStatusCode.MethodNotAllowed : HttpStatusCode.NotFound;
-        await AssertProblemAsync(response, expected);
+        await AssertProblemAsync(response, HttpStatusCode.NotFound);
     }
 
     [Fact]

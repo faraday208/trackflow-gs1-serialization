@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Trackflow.Shared.DTOs;
+using Trackflow.Shared.Http;
 
 namespace Trackflow.Client.Services;
 
@@ -25,113 +26,121 @@ public class ApiClient
             _httpClient.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
     }
 
+    // A GET that turns an error answer (problem+json) into an ApiException carrying the server's message
+    private static async Task<T?> GetAsync<T>(HttpClient client, string url)
+    {
+        using var response = await client.GetAsync(url);
+        await ApiErrorReader.EnsureSuccessAsync(response);
+        return await response.Content.ReadFromJsonAsync<T>(_jsonOptions);
+    }
+
     public string BaseUrl => _httpClient.BaseAddress?.ToString() ?? "";
 
     public async Task<HealthReportDto?> TestConnectionAsync(string url)
     {
         using var testClient = new HttpClient { BaseAddress = new Uri(url.TrimEnd('/')) };
-        return await testClient.GetFromJsonAsync<HealthReportDto>("/api/health", _jsonOptions);
+        return await GetAsync<HealthReportDto>(testClient, "/health");
     }
 
     // Health
     public async Task<HealthReportDto?> GetHealthAsync()
     {
-        return await _httpClient.GetFromJsonAsync<HealthReportDto>("/api/health", _jsonOptions);
+        return await GetAsync<HealthReportDto>(_httpClient, "/health");
     }
 
     // Customers
     public async Task<List<CustomerDto>> GetCustomersAsync()
     {
-        return await _httpClient.GetFromJsonAsync<List<CustomerDto>>("/api/customers", _jsonOptions) ?? new();
+        return await GetAsync<List<CustomerDto>>(_httpClient, "/api/customers") ?? new();
     }
 
     public async Task<CustomerDto?> CreateCustomerAsync(CreateCustomerDto dto)
     {
         var response = await _httpClient.PostAsJsonAsync("/api/customers", dto);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<CustomerDto>(_jsonOptions);
     }
 
     public async Task<string> GenerateGLNAsync()
     {
-        var response = await _httpClient.GetFromJsonAsync<JsonElement>("/api/customers/generate-gln", _jsonOptions);
+        var response = await GetAsync<JsonElement>(_httpClient, "/api/customers/generate-gln");
         return response.GetProperty("gln").GetString() ?? "";
     }
 
     public async Task<CustomerDto?> UpdateCustomerAsync(Guid id, CreateCustomerDto dto)
     {
         var response = await _httpClient.PutAsJsonAsync($"/api/customers/{id}", dto);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<CustomerDto>(_jsonOptions);
     }
 
     public async Task DeleteCustomerAsync(Guid id)
     {
         var response = await _httpClient.DeleteAsync($"/api/customers/{id}");
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
     }
 
     // Products
     public async Task<List<ProductDto>> GetProductsAsync()
     {
-        return await _httpClient.GetFromJsonAsync<List<ProductDto>>("/api/products", _jsonOptions) ?? new();
+        return await GetAsync<List<ProductDto>>(_httpClient, "/api/products") ?? new();
     }
 
     public async Task<ProductDto?> CreateProductAsync(CreateProductDto dto)
     {
         var response = await _httpClient.PostAsJsonAsync("/api/products", dto);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<ProductDto>(_jsonOptions);
     }
 
     public async Task<ProductDto?> UpdateProductAsync(Guid id, CreateProductDto dto)
     {
         var response = await _httpClient.PutAsJsonAsync($"/api/products/{id}", dto);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<ProductDto>(_jsonOptions);
     }
 
     public async Task DeleteProductAsync(Guid id)
     {
         var response = await _httpClient.DeleteAsync($"/api/products/{id}");
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
     }
 
     // Work Orders
     public async Task<List<WorkOrderDto>> GetWorkOrdersAsync()
     {
-        return await _httpClient.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders", _jsonOptions) ?? new();
+        return await GetAsync<List<WorkOrderDto>>(_httpClient, "/api/workorders") ?? new();
     }
 
     public async Task<WorkOrderDetailDto?> GetWorkOrderDetailAsync(Guid id)
     {
-        return await _httpClient.GetFromJsonAsync<WorkOrderDetailDto>($"/api/workorders/{id}/detail", _jsonOptions);
+        return await GetAsync<WorkOrderDetailDto>(_httpClient, $"/api/workorders/{id}/detail");
     }
 
     public async Task<WorkOrderDto?> CreateWorkOrderAsync(CreateWorkOrderDto dto)
     {
         var response = await _httpClient.PostAsJsonAsync("/api/workorders", dto);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<WorkOrderDto>(_jsonOptions);
     }
 
     public async Task DeleteWorkOrderAsync(Guid id)
     {
         var response = await _httpClient.DeleteAsync($"/api/workorders/{id}");
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
     }
 
     public async Task<AggregationResultDto?> AggregateWorkOrderAsync(Guid id)
     {
         var response = await _httpClient.PostAsync($"/api/workorders/{id}/aggregate", null);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<AggregationResultDto>(_jsonOptions);
     }
 
     public async Task ResetWorkOrderAsync(Guid id)
     {
         var response = await _httpClient.PostAsync($"/api/workorders/{id}/reset", null);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
     }
 
     // Serialization - Print
@@ -141,7 +150,7 @@ public class ApiClient
             ? $"/api/serialization/{workOrderId}/print/{count.Value}"
             : $"/api/serialization/{workOrderId}/print";
         var response = await _httpClient.PostAsync(url, null);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<PrintBatchResult>(_jsonOptions);
     }
 
@@ -149,47 +158,20 @@ public class ApiClient
     public async Task<VerifyBatchResult?> VerifySerialsAsync(Guid workOrderId)
     {
         var response = await _httpClient.PostAsync($"/api/serialization/{workOrderId}/verify", null);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<VerifyBatchResult>(_jsonOptions);
-    }
-
-    public async Task<VerifyResult?> VerifySingleAsync(Guid serialId)
-    {
-        var response = await _httpClient.PostAsync($"/api/serialization/{serialId}/verify-single", null);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<VerifyResult>(_jsonOptions);
     }
 
     public async Task<VerifyResult?> RetryVerifyAsync(Guid serialId)
     {
         var response = await _httpClient.PostAsync($"/api/serialization/{serialId}/retry-verify", null);
-        response.EnsureSuccessStatusCode();
+        await ApiErrorReader.EnsureSuccessAsync(response);
         return await response.Content.ReadFromJsonAsync<VerifyResult>(_jsonOptions);
     }
 
     // Serialization - Status
     public async Task<ProductionStatus?> GetProductionStatusAsync(Guid workOrderId)
     {
-        return await _httpClient.GetFromJsonAsync<ProductionStatus>($"/api/serialization/{workOrderId}/status", _jsonOptions);
-    }
-
-    // PLC
-    public async Task<PLCStatus?> StartProductionAsync(Guid workOrderId)
-    {
-        var response = await _httpClient.PostAsync($"/api/plc/{workOrderId}/start", null);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<PLCStatus>(_jsonOptions);
-    }
-
-    public async Task<PLCStatus?> StopProductionAsync(Guid workOrderId)
-    {
-        var response = await _httpClient.PostAsync($"/api/plc/{workOrderId}/stop", null);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<PLCStatus>(_jsonOptions);
-    }
-
-    public async Task<PLCStatus?> GetPLCStatusAsync(Guid workOrderId)
-    {
-        return await _httpClient.GetFromJsonAsync<PLCStatus>($"/api/plc/{workOrderId}/status", _jsonOptions);
+        return await GetAsync<ProductionStatus>(_httpClient, $"/api/serialization/{workOrderId}/status");
     }
 }

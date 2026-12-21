@@ -129,7 +129,6 @@ public class ApiKeyAuthenticationTests
     [InlineData("/health")]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]
-    [InlineData("/api/health")]
     [InlineData("/swagger/v1/swagger.json")]
     public async Task Read_endpoints_stay_open_when_a_key_is_configured(string path)
     {

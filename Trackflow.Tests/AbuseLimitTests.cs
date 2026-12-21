@@ -138,7 +138,7 @@ public class RateLimitTests
         using var factory = Limited(permits: 2, writes: 1);
         var client = factory.CreateApiClient("198.51.100.4");
 
-        foreach (var path in new[] { "/health/live", "/health/ready", "/health", "/api/health" })
+        foreach (var path in new[] { "/health/live", "/health/ready", "/health" })
             Assert.All(await GetManyAsync(client, path, 8), c => Assert.Equal(HttpStatusCode.OK, c));
 
         // and they did not use up the client's own budget

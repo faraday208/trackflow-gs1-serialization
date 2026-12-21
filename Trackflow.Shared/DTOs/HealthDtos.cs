@@ -15,4 +15,5 @@ public sealed record HealthCheckDto
     public string Duration { get; init; } = string.Empty;
     public string? Description { get; init; }
     public string? Exception { get; init; }
+    public List<string> Tags { get; init; } = new();
 }

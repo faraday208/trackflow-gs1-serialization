@@ -208,10 +208,6 @@ public class WireFormatTests
     }
 
     [Theory]
-    [InlineData("/api/health")]
-    [InlineData("/api/health/live")]
-    [InlineData("/api/health/ready")]
-    [InlineData("/api/health/database")]
     [InlineData("/health")]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]

@@ -61,7 +61,7 @@ public static class RateLimiting
     };
 
     private static bool IsExempt(HttpContext context) =>
-        context.Request.Path.StartsWithSegments("/health") || context.Request.Path.StartsWithSegments("/api/health");
+        context.Request.Path.StartsWithSegments("/health");
 
     private static bool IsWrite(HttpContext context) =>
         !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)

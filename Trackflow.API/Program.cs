@@ -1,8 +1,6 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -228,54 +226,8 @@ app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
 // The landing page is the Swagger UI
 app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 
-// Health check endpoints
-var healthCheckOptions = new HealthCheckOptions
-{
-    ResponseWriter = async (context, report) =>
-    {
-        context.Response.ContentType = "application/json";
-
-        var result = new
-        {
-            status = report.Status.ToString(),
-            timestamp = DateTimeOffset.UtcNow,
-            totalDuration = report.TotalDuration.TotalMilliseconds + "ms",
-            checks = report.Entries.Select(e => new
-            {
-                name = e.Key,
-                status = e.Value.Status.ToString(),
-                duration = e.Value.Duration.TotalMilliseconds + "ms",
-                description = e.Value.Description,
-                // Exception details stay in the server log; callers only learn that one occurred
-                exception = e.Value.Exception is null ? null : "See server logs",
-                tags = e.Value.Tags
-            })
-        };
-
-        await context.Response.WriteAsync(JsonSerializer.Serialize(result, new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        }));
-    }
-};
-
-// /health - all checks
-app.MapHealthChecks("/health", healthCheckOptions);
-
-// /health/ready - only checks tagged "ready" (includes the database)
-app.MapHealthChecks("/health/ready", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready"),
-    ResponseWriter = healthCheckOptions.ResponseWriter
-});
-
-// /health/live - API only (liveness probe)
-app.MapHealthChecks("/health/live", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("api"),
-    ResponseWriter = healthCheckOptions.ResponseWriter
-});
+// Health check endpoints: /health, /health/ready, /health/live
+app.MapTrackflowHealthChecks();
 
 app.Run();
 
