@@ -14,7 +14,7 @@ This is a demo project. There is no real printer, camera or PLC behind it — th
 |---|---|
 | **GTIN** | Products carry a GTIN (8–14 digits). The mod-10 check digit is validated when a product is created or updated. |
 | **GLN** | Customers carry a 13-digit GLN, validated the same way. A helper endpoint generates a random demo GLN with a valid check digit. |
-| **Serial number** | Each work order generates sequential, zero-padded 10-digit serials from a chosen start value. Serials are unique per product: an overlapping range for the same GTIN is rejected. |
+| **Serial number** | Each work order generates sequential, zero-padded 10-digit serials from a chosen start value. Serials are unique per GTIN and stay reserved after their work order (or product) is deleted: an overlapping range for the same GTIN is rejected. |
 | **Application Identifiers** | Every serialized unit gets a human-readable element string with AIs (01) GTIN, (21) serial, (17) expiry date and (10) lot: `(01)04006381333931(21)0000000001(17)280630(10)LOT2026A` |
 | **GS1 DataMatrix** | The same data can be rendered as a GS1 DataMatrix symbol (ECC 200, FNC1 in first position, FNC1 separator after the variable-length serial), returned as SVG. A ZPL II label with the same symbol is available too. |
 | **GS1-128 logistic label** | A box or pallet can be exported as a ZPL II logistic label (4 x 6 inch): GS1-128 barcode of AI (00) + SSCC, SSCC in clear text, company, product, contents, lot and expiry. |

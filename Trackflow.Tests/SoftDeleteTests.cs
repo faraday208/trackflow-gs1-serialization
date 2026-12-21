@@ -114,7 +114,7 @@ public class SoftDeleteTests
     }
 
     [Fact]
-    public async Task SerialRange_CanBeReused_AfterItsWorkOrderWasDeleted_ButNotWhileItLives()
+    public async Task SerialRange_StaysReserved_AfterItsWorkOrderWasDeleted()
     {
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1);
@@ -122,10 +122,54 @@ public class SoftDeleteTests
         await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 5));
 
         await db.WorkOrders.DeleteAsync(wo.Id);
-        var again = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1);
 
-        Assert.NotEqual(wo.Id, again.Id);
-        Assert.Equal(10, await db.Context.SerialNumbers.Where(s => s.WorkOrderId == again.Id).CountAsync());
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 10, serialStart: 1));
+        Assert.Contains("used or reserved", ex.Message);
+        Assert.DoesNotContain(wo.Id.ToString(), ex.Message);
+        await Assert.ThrowsAsync<ArgumentException>(() => db.CreateWorkOrderAsync(quantity: 3, serialStart: 10)); // partial overlap
+        Assert.Equal(0, await db.Context.SerialNumbers.CountAsync(s => s.WorkOrderId != wo.Id)); // nothing was created
+    }
+
+    [Fact]
+    public async Task SerialRange_AfterDeletedRange_NonOverlappingIsAccepted()
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1);
+        await db.WorkOrders.DeleteAsync(wo.Id);
+
+        var next = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 11);
+
+        Assert.Equal(10, await db.Context.SerialNumbers.Where(s => s.WorkOrderId == next.Id).CountAsync());
+    }
+
+    [Fact]
+    public async Task SerialRange_StaysReserved_WhenProductIsDeletedAndRecreatedWithSameGtin()
+    {
+        using var db = new TestDb();
+        var oldProduct = await db.Products.CreateAsync(
+            new CreateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = NewGtin, Name = "P" });
+        var wo = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1, productId: oldProduct.Id);
+        await db.WorkOrders.DeleteAsync(wo.Id);
+        Assert.True(await db.Products.DeleteAsync(oldProduct.Id));
+        var newProduct = await db.Products.CreateAsync(
+            new CreateProductDto { CustomerId = TestDb.SeedCustomerId, GTIN = NewGtin, Name = "P again" });
+        Assert.NotEqual(oldProduct.Id, newProduct.Id);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => db.CreateWorkOrderAsync(quantity: 10, serialStart: 1, productId: newProduct.Id));
+        await db.CreateWorkOrderAsync(quantity: 10, serialStart: 11, productId: newProduct.Id);
+    }
+
+    [Fact]
+    public async Task SerialRange_OfDeletedWorkOrder_DoesNotBlockADifferentGtin()
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1, productId: TestDb.SeedProduct1Id);
+        await db.WorkOrders.DeleteAsync(wo.Id);
+
+        var other = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1, productId: TestDb.SeedProduct2Id);
+
+        Assert.Equal(10, await db.Context.SerialNumbers.Where(s => s.WorkOrderId == other.Id).CountAsync());
     }
 
     [Fact]
@@ -187,7 +231,7 @@ public class SoftDeleteTests
         var oldSsccs = (await db.Context.PackingUnits.Select(p => p.SSCC).ToListAsync()).ToHashSet();
         await db.WorkOrders.DeleteAsync(first.Id);
 
-        var second = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 1);
+        var second = await db.CreateWorkOrderAsync(quantity: 10, serialStart: 11); // serials of the deleted order stay reserved
         await db.VerifyAsync(second.Id);
         await db.Aggregation.AggregateWorkOrderAsync(second.Id);
 

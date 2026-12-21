@@ -177,20 +177,26 @@ public class WorkOrderService
                 .Include(p => p.Customer)
                 .FirstAsync(p => p.Id == dto.ProductId);
 
-            // A serial number must be unique per GTIN: reject ranges already generated for the same product
+            // A serial number is unique per GTIN, forever: it may already be printed on a physical item, so ranges of
+            // deleted work orders (and of deleted product rows that carried the same GTIN) stay reserved. That is why this
+            // one query ignores the soft-delete filters. Only one live product can hold a GTIN (unique filtered index) and
+            // deleted rows cannot get new work orders, so the product row lock taken above serializes every writer of this GTIN.
             var rangeStart = dto.SerialStart.ToString().PadLeft(10, '0');
             var rangeEnd = ((long)dto.SerialStart + dto.Quantity - 1).ToString().PadLeft(10, '0');
             var taken = await _context.SerialNumbers
-                .Where(s => s.WorkOrder.ProductId == dto.ProductId
+                .IgnoreQueryFilters()
+                .Where(s => s.WorkOrder.Product.GTIN == product.GTIN
                             && s.Serial.CompareTo(rangeStart) >= 0
                             && s.Serial.CompareTo(rangeEnd) <= 0)
-                .Select(s => s.Serial)
-                .ToListAsync();
-            if (taken.Count > 0)
+                .GroupBy(_ => 1)
+                .Select(g => new { First = g.Min(s => s.Serial), Last = g.Max(s => s.Serial) })
+                .FirstOrDefaultAsync();
+            if (taken != null)
             {
                 throw new ArgumentException(
-                    $"Serial range {rangeStart}-{rangeEnd} overlaps serial numbers already generated for this product " +
-                    $"(taken: {taken.Min()}-{taken.Max()}). Choose a different serial start.");
+                    $"Serial range {rangeStart}-{rangeEnd} overlaps serial numbers already used or reserved for this GTIN " +
+                    $"(taken: {taken.First}-{taken.Last}). Serial numbers are never reissued, even after their work order was deleted. " +
+                    "Choose a different serial start.");
             }
 
             var workOrder = new WorkOrder
