@@ -75,6 +75,8 @@ docker compose up -d --build
 
 The database schema and a small set of demo data are created on first start. Ports can be changed in `.env`.
 
+Both containers use `restart: unless-stopped`. The SQL Server healthcheck is healthy only when every database is online, and the API retries its startup migration for about a minute if SQL Server is still recovering after a restart, so the stack comes back by itself after a server reboot.
+
 ```bash
 docker compose logs -f api   # follow API logs
 docker compose down          # stop

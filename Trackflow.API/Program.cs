@@ -103,7 +103,14 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     if (db.Database.IsSqlServer())
-        db.Database.Migrate();
+    {
+        // SQL Server may report healthy while the database is still recovering after a restart: wait and retry
+        // instead of crashing (the connection string is never logged)
+        new StartupRetry().Run(db.Database.Migrate, (attempt, e, delay) =>
+            app.Logger.LogWarning(
+                "Database migration failed (attempt {Attempt}, SQL error {SqlError}); retrying in {Delay} s: {Reason}",
+                attempt, StartupRetry.FindSqlException(e)?.Number, delay.TotalSeconds, e.GetBaseException().Message));
+    }
     else
         db.Database.EnsureCreated();
 }
