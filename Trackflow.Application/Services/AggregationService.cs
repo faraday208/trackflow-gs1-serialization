@@ -139,6 +139,9 @@ public class AggregationService
     /// </summary>
     public async Task<PackingUnitDto> CreateBoxAsync(Guid workOrderId, List<Guid> serialNumberIds)
     {
+        if (serialNumberIds == null || serialNumberIds.Count == 0)
+            throw new ArgumentException("A box needs at least one serial number");
+
         // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
         return await _context.WithParentLockAsync<WorkOrder, PackingUnitDto>(workOrderId, async () =>
         {
@@ -193,6 +196,9 @@ public class AggregationService
     /// </summary>
     public async Task<PackingUnitDto> CreatePalletAsync(Guid workOrderId, List<Guid> boxIds)
     {
+        if (boxIds == null || boxIds.Count == 0)
+            throw new ArgumentException("A pallet needs at least one box");
+
         // The work order row stays locked for the whole operation, so a concurrent delete cannot leave new packing units under it
         return await _context.WithParentLockAsync<WorkOrder, PackingUnitDto>(workOrderId, async () =>
         {

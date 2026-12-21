@@ -62,11 +62,18 @@ public class WorkOrdersController : ControllerBase
     [HttpPut("{id:guid}/status")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] WorkOrderStatus status)
     {
-        var result = await _workOrderService.UpdateStatusAsync(id, status);
-        if (!result)
-            return NotFound();
+        try
+        {
+            var result = await _workOrderService.UpdateStatusAsync(id, status);
+            if (!result)
+                return NotFound();
 
-        return NoContent();
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
     }
 
     [HttpPost("{id:guid}/aggregate")]

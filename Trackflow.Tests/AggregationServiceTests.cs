@@ -188,4 +188,61 @@ public class AggregationServiceTests
             .CountAsync(s => s.WorkOrderId == wo.Id && s.Status == SerialNumberStatus.Aggregated && s.PackingUnitId != null));
         Assert.Equal(WorkOrderStatus.Completed, (await db.Context.WorkOrders.SingleAsync(w => w.Id == wo.Id)).Status);
     }
+
+    // ---- Empty and duplicate id lists --------------------------------------------------------
+
+    [Fact]
+    public async Task CreateBox_WithEmptyList_Throws_BeforeReservingAnSscc()
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(quantity: 2);
+        await db.VerifyAsync(wo.Id);
+        var countersBefore = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid>()));
+        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo.Id, null!));
+
+        Assert.Contains("at least one", ex.Message);
+        await AssertNothingReservedAsync(db, wo.Id, countersBefore);
+    }
+
+    [Fact]
+    public async Task CreatePallet_WithEmptyList_Throws_BeforeReservingAnSscc()
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(quantity: 2);
+        await db.VerifyAsync(wo.Id);
+        var countersBefore = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreatePalletAsync(wo.Id, new List<Guid>()));
+        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreatePalletAsync(wo.Id, null!));
+
+        Assert.Contains("at least one", ex.Message);
+        await AssertNothingReservedAsync(db, wo.Id, countersBefore);
+    }
+
+    [Fact]
+    public async Task CreateBoxAndPallet_WithDuplicateIds_AreRejected_AndChangeNothing()
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(quantity: 2);
+        await db.VerifyAsync(wo.Id);
+        var ids = await db.Context.SerialNumbers.Where(s => s.WorkOrderId == wo.Id).Select(s => s.Id).ToListAsync();
+        var box = await db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid> { ids[0] });
+        var countersBefore = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreateBoxAsync(wo.Id, new List<Guid> { ids[1], ids[1] }));
+        await Assert.ThrowsAsync<ArgumentException>(() => db.Aggregation.CreatePalletAsync(wo.Id, new List<Guid> { box.Id, box.Id }));
+
+        Assert.Equal(SerialNumberStatus.Verified, (await db.Context.SerialNumbers.AsNoTracking().SingleAsync(s => s.Id == ids[1])).Status);
+        Assert.Equal(1, await db.Context.PackingUnits.CountAsync(p => p.WorkOrderId == wo.Id));
+        Assert.Equal(countersBefore.Select(c => c.NextReference), (await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync()).Select(c => c.NextReference));
+    }
+
+    private static async Task AssertNothingReservedAsync(TestDb db, Guid workOrderId, List<SsccCounter> countersBefore)
+    {
+        var countersAfter = await db.Context.SsccCounters.AsNoTracking().OrderBy(c => c.CompanyPrefix).ToListAsync();
+        Assert.Equal(countersBefore.Select(c => (c.CompanyPrefix, c.NextReference)), countersAfter.Select(c => (c.CompanyPrefix, c.NextReference)));
+        Assert.Equal(0, await db.Context.PackingUnits.IgnoreQueryFilters().CountAsync(p => p.WorkOrderId == workOrderId));
+    }
 }

@@ -263,4 +263,35 @@ public class PLCServiceTests
         await db.Plc().StopProductionAsync(wo.Id);
         Assert.False((await db.Plc().GetProductionStatusAsync(wo.Id)).IsRunning);
     }
+
+    // --- Start on a finished work order ---
+
+    [Theory]
+    [InlineData(WorkOrderStatus.Completed)]
+    [InlineData(WorkOrderStatus.Cancelled)]
+    public async Task Start_OnFinishedWorkOrder_Throws_AndLeavesStatusAndPlcStateUntouched(WorkOrderStatus finished)
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(1);
+        Assert.True(await db.WorkOrders.UpdateStatusAsync(wo.Id, finished));
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.Plc().StartProductionAsync(wo.Id));
+
+        Assert.Contains(finished.ToString(), ex.Message);
+        Assert.Equal(finished, await WorkOrderStatusAsync(db, wo.Id));
+        Assert.False((await db.Plc().GetStatusAsync(wo.Id)).IsRunning);
+    }
+
+    [Fact]
+    public async Task Start_OnCreatedAndInProgressWorkOrder_StillWorks()
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(1);
+        Assert.True(await db.WorkOrders.UpdateStatusAsync(wo.Id, WorkOrderStatus.InProgress));
+
+        var status = await db.Plc().StartProductionAsync(wo.Id);
+
+        Assert.True(status.IsRunning);
+        Assert.Equal(WorkOrderStatus.InProgress, await WorkOrderStatusAsync(db, wo.Id));
+    }
 }

@@ -38,6 +38,9 @@ public class PLCService
         if (workOrder == null)
             throw new ArgumentException("Work order not found");
 
+        if (workOrder.Status is WorkOrderStatus.Completed or WorkOrderStatus.Cancelled)
+            throw new ArgumentException($"Production cannot be started: the work order is {workOrder.Status}");
+
         lock (_lock)
         {
             if (_plcStates.TryGetValue(workOrderId, out var existingState) && existingState.IsRunning)

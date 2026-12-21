@@ -189,6 +189,7 @@ Without a key the behaviour depends on the environment: in `Development` (what `
 - Deleting is a soft delete: rows get `IsDeleted` / `DeletedAt` and disappear from the API, but stay in the database. There is no endpoint to list or restore them and no audit trail of who deleted what.
 - Parent/child integrity under soft delete is protected by a lock on the parent row (customer, product, work order), so concurrent delete and create requests cannot leave a live child under a deleted parent. The other half of the database's old guarantees is unchanged: status updates from print, verify and the PLC simulation are not serialized against a delete and may touch a row that was just deleted.
 - SSCC serial references are reserved from a counter per company prefix (7 digits, taken from the customer GLN), so concurrent aggregations never collide, but the numbering has gaps (a block is reserved per request, and references of soft-deleted packing units are never reused). A prefix has 999,999,999 references; when they run out the request is rejected with a validation error. Customers whose GLNs share a prefix share the counter.
+- Work order status changes are validated only for being a defined status (`Created`, `InProgress`, `Completed`, `Cancelled`); there are no transition rules, and the PLC start refuses only `Completed` and `Cancelled` work orders. The PLC stop does not change the work order status (there is no paused status).
 - Migrations are applied automatically at startup, which suits a demo but not a production deployment.
 
 ## License

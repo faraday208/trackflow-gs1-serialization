@@ -157,7 +157,7 @@ public class CameraService
     }
 
     /// <summary>
-    /// Re-verifies a rejected serial (manual check)
+    /// Re-verifies a rejected serial (manual check). Fails when the stored barcode is malformed.
     /// </summary>
     public async Task<VerifyResult> RetryVerifyAsync(Guid serialNumberId)
     {
@@ -185,7 +185,21 @@ public class CameraService
             };
         }
 
-        // Manual check: always succeeds
+        // Manual check: overrides a camera read failure, but not a malformed stored barcode
+        if (!ValidateGS1Format(serial.GS1Barcode))
+        {
+            _logger.LogWarning("Manual verification refused, stored barcode is malformed: {Serial}, Barcode: {Barcode}", serial.Serial, serial.GS1Barcode);
+
+            return new VerifyResult
+            {
+                SerialNumberId = serialNumberId,
+                Success = false,
+                ScannedBarcode = serial.GS1Barcode,
+                ExpectedBarcode = serial.GS1Barcode,
+                Message = "GS1 format error"
+            };
+        }
+
         serial.Status = SerialNumberStatus.Verified;
         await _context.SaveChangesAsync();
 

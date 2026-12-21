@@ -131,4 +131,20 @@ public class WorkOrderServiceTests
         var boxes = pallets.SelectMany(p => p.Children).ToList();
         Assert.Equal(new[] { 5, 10, 10 }, boxes.Select(b => b.ItemCount).OrderBy(c => c));
     }
+
+    [Theory]
+    [InlineData(99)]
+    [InlineData(-1)]
+    [InlineData(4)]
+    public async Task UpdateStatus_UndefinedValue_Throws_AndStoresNothing(int value)
+    {
+        using var db = new TestDb();
+        var wo = await db.CreateWorkOrderAsync(quantity: 1);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => db.WorkOrders.UpdateStatusAsync(wo.Id, (WorkOrderStatus)value));
+
+        Assert.Contains("Invalid work order status", ex.Message);
+        db.Context.ChangeTracker.Clear();
+        Assert.Equal(WorkOrderStatus.Created, (await db.Context.WorkOrders.SingleAsync(w => w.Id == wo.Id)).Status);
+    }
 }

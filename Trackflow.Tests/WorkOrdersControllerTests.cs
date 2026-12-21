@@ -375,4 +375,35 @@ public class WorkOrdersControllerTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/workorders/{wo.Id}")).StatusCode);
         Assert.DoesNotContain(await client.GetFromJsonAsync<List<WorkOrderDto>>("/api/workorders") ?? [], w => w.Id == wo.Id);
     }
+
+    [Fact]
+    public async Task UpdateStatus_UndefinedValue_Is400_AndStoresNothing()
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+        var wo = await CreateWorkOrderAsync(client, SeedProduct1Id, quantity: 1);
+
+        var response = await client.PutAsJsonAsync($"/api/workorders/{wo.Id}/status", 99);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Invalid work order status", await response.Content.ReadAsStringAsync());
+        Assert.Equal(WorkOrderStatus.Created, (await client.GetFromJsonAsync<WorkOrderDto>($"/api/workorders/{wo.Id}"))!.Status);
+    }
+
+    [Fact]
+    public async Task CreateBoxAndPallet_WithEmptyList_Are400()
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+        var wo = await CreateWorkOrderAsync(client, SeedProduct1Id, quantity: 1);
+
+        var box = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/boxes", Array.Empty<Guid>());
+        var pallet = await client.PostAsJsonAsync($"/api/workorders/{wo.Id}/pallets", Array.Empty<Guid>());
+
+        Assert.Equal(HttpStatusCode.BadRequest, box.StatusCode);
+        Assert.Contains("at least one", await box.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, pallet.StatusCode);
+        Assert.Contains("at least one", await pallet.Content.ReadAsStringAsync());
+        Assert.Equal(0, (await DetailAsync(client, wo.Id)).TotalBoxes + (await DetailAsync(client, wo.Id)).TotalPallets);
+    }
 }

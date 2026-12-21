@@ -234,10 +234,9 @@ public class CameraServiceTests
     }
 
     [Fact]
-    public async Task RetryVerify_SerialRejectedForFormatError_IsAcceptedManually()
+    public async Task RetryVerify_SerialRejectedForFormatError_StaysRejected()
     {
-        // Documents current behaviour: the manual check does not look at the barcode, so a unit rejected for a
-        // malformed barcode can be forced to Verified (see report: the retry path skips the GS1 format check).
+        // The manual retry overrides a camera read failure, not a malformed stored barcode
         using var db = new TestDb();
         var wo = await db.CreateWorkOrderAsync(1);
         var id = await PrintedSerialAsync(db, wo.Id);
@@ -246,8 +245,10 @@ public class CameraServiceTests
 
         var retry = await db.Camera().RetryVerifyAsync(id);
 
-        Assert.True(retry.Success);
-        Assert.Equal(SerialNumberStatus.Verified, await db.StatusOfAsync(id));
+        Assert.False(retry.Success);
+        Assert.Equal("GS1 format error", retry.Message);
+        Assert.Equal("garbage", retry.ExpectedBarcode);
+        Assert.Equal(SerialNumberStatus.Rejected, await db.StatusOfAsync(id));
     }
 
     [Fact]

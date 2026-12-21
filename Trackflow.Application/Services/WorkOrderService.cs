@@ -258,6 +258,9 @@ public class WorkOrderService
 
     public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status)
     {
+        if (!Enum.IsDefined(status))
+            throw new ArgumentException($"Invalid work order status: {(int)status}");
+
         var workOrder = await _context.WorkOrders.FirstOrDefaultAsync(e => e.Id == id);
         if (workOrder == null)
             return false;
