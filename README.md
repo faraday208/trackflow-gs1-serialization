@@ -150,7 +150,16 @@ It connects to `http://localhost:5101` by default.
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 ```
 
-The API tests (authentication) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation.
+The API tests (authentication and every controller) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation. The printer and camera simulations fail units at random and the random source is not injectable, so their tests assert the invariants that hold for every outcome (status matches the reported result, counts add up) and use tampered barcodes and the manual retry for the deterministic paths.
+
+Measured line coverage is about 99% and branch coverage about 94% (481 tests, EF Core migrations excluded); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code, one private defensive guard and one unreachable branch. The Windows Forms client (`Trackflow.Client`) is not covered. SQLite stands in for SQL Server, so locking and deadlock behaviour on SQL Server is not measured by these tests (see `scripts/race-check.sh`). To reproduce the measurement:
+
+```bash
+dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverage" --results-directory TestResults \
+  -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Exclude='[*]*.Migrations.*'
+```
+
+The report is `TestResults/<guid>/coverage.cobertura.xml` (git-ignored).
 
 ## Configuration
 

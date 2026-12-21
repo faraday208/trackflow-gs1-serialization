@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Migration `AddSsccCounters`: creates `SsccCounters` and seeds one row per company prefix that already has SSCCs with the highest issued reference + 1 (soft-deleted packing units included), so an existing database continues above its current maximum. Prefixes without SSCCs get their row on first use.
 - Tests for every delete path (`SoftDeleteTests`), for the parent lock (`ParentLockTests`) and for the answers of requests that lose a race (`ReferentialIntegrityTests`).
 - `scripts/race-check.sh`: stress script that runs the delete/create races against the Docker stack and fails on any orphan or 5xx response (and, in the `gtinchange` scenario, on any serial barcode whose GTIN differs from its product's). The `duplicate` scenario (same GLN / same GTIN at once: exactly one 201 and one 400, no duplicate live value) and the `sscc` scenario (four work orders of one company aggregated at once: all 200, distinct valid 18-digit SSCCs) cover the unique-value and SSCC allocation fixes.
+- Tests for the production line simulation (printer, camera, PLC) and for every controller through the HTTP pipeline, including an end-to-end flow (customer to ZPL labels); `coverlet.collector` in the test project makes the coverage measurement reproducible (about 99% line, 94% branch, migrations and the WinForms client excluded, see the README).
 - Not added: an endpoint to list or restore deleted rows.
 
 ## [1.2.0] - 2026-12-21

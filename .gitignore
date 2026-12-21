@@ -200,3 +200,6 @@ Thumbs.db
 # Output of scripts/demo.sh
 /datamatrix.svg
 /pallet-label.zpl
+
+# Test run output (coverage reports)
+TestResults/
