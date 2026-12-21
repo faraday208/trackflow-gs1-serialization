@@ -44,3 +44,7 @@ Accept: text/plain
 ### ZPL logistic label (GS1-128, SSCC) of a box or pallet (replace the id with a packing unit id from /api/workorders/{id}/detail)
 GET {{Trackflow.API_HostAddress}}/api/packing-units/00000000-0000-0000-0000-000000000000/label.zpl
 Accept: text/plain
+
+### EPCIS 2.0 export of a work order (JSON-LD, application/ld+json; GET, so no API key; replace the id)
+GET {{Trackflow.API_HostAddress}}/api/workorders/00000000-0000-0000-0000-000000000000/epcis
+Accept: application/ld+json

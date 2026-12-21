@@ -197,11 +197,17 @@ namespace Trackflow.Infrastructure.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<DateTime?>("InspectedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
                     b.Property<Guid?>("PackingUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("PrintedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Serial")
                         .IsRequired()

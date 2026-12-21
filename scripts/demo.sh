@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Walks through the whole flow against a running API:
-# customer -> product -> work order -> print -> verify -> aggregate -> DataMatrix.
+# customer -> product -> work order -> print -> verify -> aggregate -> DataMatrix -> ZPL label -> EPCIS export.
 # Requires curl and jq. Usage: scripts/demo.sh [api-base-url]
 # If the API is protected, export TRACKFLOW_API_KEY first; it is sent as the X-Api-Key header.
 set -euo pipefail
@@ -72,3 +72,7 @@ step "ZPL logistic label (GS1-128 SSCC) for the first pallet"
 pallet_id=$(jq -r '.packingUnits[0].id' <<<"$detail")
 curl -fsS "$API/api/packing-units/$pallet_id/label.zpl" -o pallet-label.zpl
 echo "saved to pallet-label.zpl"
+
+step "EPCIS 2.0 export (derived from the recorded state; validate with scripts/epcis-validate.sh)"
+epcis=$(get "/api/workorders/$work_order_id/epcis")
+jq -r '"\(.epcisBody.eventList | length) events: \(.epcisBody.eventList | map(.bizStep) | group_by(.) | map("\(length) \(.[0])") | join(", "))"' <<<"$epcis"

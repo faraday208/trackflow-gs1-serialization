@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
@@ -11,11 +12,13 @@ public class WorkOrdersController : ControllerBase
 {
     private readonly WorkOrderService _workOrderService;
     private readonly AggregationService _aggregationService;
+    private readonly EpcisExportService _epcisExportService;
 
-    public WorkOrdersController(WorkOrderService workOrderService, AggregationService aggregationService)
+    public WorkOrdersController(WorkOrderService workOrderService, AggregationService aggregationService, EpcisExportService epcisExportService)
     {
         _workOrderService = workOrderService;
         _aggregationService = aggregationService;
+        _epcisExportService = epcisExportService;
     }
 
     [HttpGet]
@@ -43,6 +46,22 @@ public class WorkOrdersController : ControllerBase
             return NotFound();
 
         return Ok(detail);
+    }
+
+    /// <summary>
+    /// EPCIS 2.0 export (JSON-LD) of the work order: commissioning, inspection and packing events derived from the
+    /// recorded state at request time (there is no event store). 404 when the work order does not exist or is deleted.
+    /// </summary>
+    [HttpGet("{id:guid}/epcis")]
+    [Produces(EpcisJson.MediaType)]
+    public async Task<IActionResult> GetEpcis(Guid id)
+    {
+        var document = await _epcisExportService.GetDocumentAsync(id);
+        if (document == null)
+            return NotFound();
+
+        // Serialized here so the property names and media type do not depend on the MVC formatter configuration
+        return Content(JsonSerializer.Serialize(document, EpcisJson.Options), EpcisJson.MediaType);
     }
 
     [HttpPost]

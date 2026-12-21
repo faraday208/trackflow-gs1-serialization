@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
@@ -27,7 +28,7 @@ public class PrinterService
     /// <summary>
     /// Prints a single serial number
     /// </summary>
-    public async Task<PrintResult> PrintAsync(Guid serialNumberId)
+    public async Task<PrintResult> PrintAsync(Guid serialNumberId, DateTime? printedAt = null)
     {
         var serial = await _context.SerialNumbers
             .FirstOrDefaultAsync(s => s.Id == serialNumberId);
@@ -64,6 +65,7 @@ public class PrinterService
         if (isSuccess)
         {
             serial.Status = SerialNumberStatus.Printed;
+            serial.PrintedAt = printedAt ?? SerialNumber.NowUtcMs();
             await _context.SaveChangesAsync();
 
             _logger.LogInformation("Serial number printed: {Serial} ({Delay}ms)", serial.Serial, delay);
@@ -111,6 +113,9 @@ public class PrinterService
             serialsToPrint = serialsToPrint.Take(count.Value).ToList();
         }
 
+        // One timestamp for the whole batch, so the serials printed by one call form one EPCIS commissioning event
+        var batchTime = SerialNumber.NowUtcMs();
+
         var result = new PrintBatchResult
         {
             Total = serialsToPrint.Count,
@@ -121,7 +126,7 @@ public class PrinterService
 
         foreach (var serial in serialsToPrint)
         {
-            var printResult = await PrintAsync(serial.Id);
+            var printResult = await PrintAsync(serial.Id, batchTime);
             result.Details.Add(printResult);
 
             if (printResult.Success)

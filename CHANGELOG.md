@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.4.0] - 2026-12-21
+
+### Added
+- EPCIS 2.0 event export: `GET /api/workorders/{id}/epcis` returns one `EPCISDocument` (`application/ld+json`) with commissioning (`ObjectEvent` ADD, `commissioning`, `active`, lot and expiry as `ilmd`), inspection (`ObjectEvent` OBSERVE, `inspecting`, `conformant` / `non_conformant`) and packing (`AggregationEvent` ADD, `packing`, box and pallet SSCC as `parentID`) events. Identifiers are canonical GS1 Digital Link URIs (`https://id.gs1.org/01/{gtin}/21/{serial}`, `/00/{sscc}`, `/414/{gln}`) because URNs need the company prefix length. Events are derived from the recorded state at request time (no event store), grouped by timestamp, ordered by time and deterministic for unchanged data; soft-deleted rows are not exported; 404 for an unknown or deleted work order; open under the existing authentication (GET). Every event uses the customer's GLN as read point and business location, a simplification. Event IDs are omitted on purpose (see the README).
+- `SerialNumber.PrintedAt` and `SerialNumber.InspectedAt` (nullable, UTC, millisecond precision), stamped by the printer and camera services (one shared timestamp per batch call; verify, reject and manual retry all stamp `InspectedAt`) and cleared by work order reset and by re-aggregation, so events always match the serial's current status. Migration `AddSerialStepTimestamps` adds the columns and backfills existing rows from `COALESCE(UpdatedAt, CreatedAt)` by status; backfilled times are approximations.
+- `scripts/epcis-validate.sh`: fetches an export and validates it against the official EPCIS 2.0 JSON schema (downloaded at run time in a pinned throwaway container, not stored in the repo); non-zero exit and printed violations on failure. `scripts/demo.sh` ends with the export and its event count.
+- Tests for the export (envelope, each event type, grouping, ordering, reset, soft delete, 404, content type, anonymous access under an API key), the Digital Link encoding and the step timestamps.
+
+### Limitations
+- Validated against the JSON schema only, not the SHACL shapes; not certified. No capture or query interface, no sensor, transformation or transaction events.
+
 ## [1.3.0] - 2026-12-21
 
 ### Changed

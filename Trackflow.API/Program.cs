@@ -28,6 +28,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<WorkOrderService>();
+builder.Services.AddScoped<EpcisExportService>();
 builder.Services.AddScoped<AggregationService>();
 builder.Services.AddScoped<GS1Service>();
 builder.Services.AddSingleton<GS1DataMatrixGenerator>();

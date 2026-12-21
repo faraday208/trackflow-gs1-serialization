@@ -48,10 +48,7 @@ public class AggregationService
 
             // Clear the existing aggregation (reset aggregated serials)
             foreach (var serial in workOrder.SerialNumbers.Where(s => s.Status == SerialNumberStatus.Aggregated))
-            {
-                serial.PackingUnitId = null;
-                serial.Status = SerialNumberStatus.Generated; // Revert from Aggregated to Generated (the workflow starts over)
-            }
+                serial.ResetToGenerated(); // Revert from Aggregated to Generated (the workflow starts over)
             foreach (var unit in workOrder.PackingUnits)
                 unit.MarkDeleted();
             await _context.SaveChangesAsync();

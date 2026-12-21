@@ -67,8 +67,13 @@ public sealed class TestDb : IDisposable
             .Where(s => s.WorkOrderId == workOrderId && s.Status == SerialNumberStatus.Generated)
             .OrderBy(s => s.Serial);
         var serials = count == null ? await query.ToListAsync() : await query.Take(count.Value).ToListAsync();
+        var now = SerialNumber.NowUtcMs();
         foreach (var s in serials)
+        {
             s.Status = SerialNumberStatus.Verified;
+            s.PrintedAt = now;
+            s.InspectedAt = now;
+        }
         await Context.SaveChangesAsync();
     }
 

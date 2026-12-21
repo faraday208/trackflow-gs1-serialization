@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Trackflow.Domain.Entities;
 using Trackflow.Infrastructure.Data;
 using Trackflow.Shared.DTOs;
 using Trackflow.Shared.Enums;
@@ -28,7 +29,7 @@ public class CameraService
     /// <summary>
     /// Verifies a single serial number
     /// </summary>
-    public async Task<VerifyResult> VerifyAsync(Guid serialNumberId)
+    public async Task<VerifyResult> VerifyAsync(Guid serialNumberId, DateTime? inspectedAt = null)
     {
         var serial = await _context.SerialNumbers
             .FirstOrDefaultAsync(s => s.Id == serialNumberId);
@@ -63,6 +64,7 @@ public class CameraService
         if (!isValidFormat)
         {
             serial.Status = SerialNumberStatus.Rejected;
+            serial.InspectedAt = inspectedAt ?? SerialNumber.NowUtcMs();
             await _context.SaveChangesAsync();
 
             _logger.LogWarning("GS1 format error: {Serial}, Barcode: {Barcode}", serial.Serial, serial.GS1Barcode);
@@ -83,6 +85,7 @@ public class CameraService
         if (isSuccess)
         {
             serial.Status = SerialNumberStatus.Verified;
+            serial.InspectedAt = inspectedAt ?? SerialNumber.NowUtcMs();
             await _context.SaveChangesAsync();
 
             _logger.LogInformation("Serial number verified: {Serial} ({Delay}ms)", serial.Serial, delay);
@@ -99,6 +102,7 @@ public class CameraService
 
         // Simulation: read error
         serial.Status = SerialNumberStatus.Rejected;
+        serial.InspectedAt = inspectedAt ?? SerialNumber.NowUtcMs();
         await _context.SaveChangesAsync();
 
         _logger.LogWarning("Camera read error (simulated): {Serial}", serial.Serial);
@@ -131,6 +135,9 @@ public class CameraService
             .OrderBy(s => s.Serial)
             .ToList();
 
+        // One timestamp for the whole batch, so the serials inspected by one call form one EPCIS inspection event per outcome
+        var batchTime = SerialNumber.NowUtcMs();
+
         var result = new VerifyBatchResult
         {
             Total = serialsToVerify.Count,
@@ -141,7 +148,7 @@ public class CameraService
 
         foreach (var serial in serialsToVerify)
         {
-            var verifyResult = await VerifyAsync(serial.Id);
+            var verifyResult = await VerifyAsync(serial.Id, batchTime);
             result.Details.Add(verifyResult);
 
             if (verifyResult.Success)
@@ -201,6 +208,7 @@ public class CameraService
         }
 
         serial.Status = SerialNumberStatus.Verified;
+        serial.InspectedAt = SerialNumber.NowUtcMs();
         await _context.SaveChangesAsync();
 
         _logger.LogInformation("Rejected serial manually verified: {Serial}", serial.Serial);

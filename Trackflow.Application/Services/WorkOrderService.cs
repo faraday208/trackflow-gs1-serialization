@@ -301,12 +301,9 @@ public class WorkOrderService
                 .Include(w => w.PackingUnits)
                 .FirstAsync(w => w.Id == id);
 
-            // Set all serials back to Generated and remove their packing unit links
+            // Set all serials back to Generated, remove their packing unit links and forget the print and inspection times
             foreach (var serial in workOrder.SerialNumbers)
-            {
-                serial.Status = SerialNumberStatus.Generated;
-                serial.PackingUnitId = null;
-            }
+                serial.ResetToGenerated();
 
             // Delete all packing units
             foreach (var unit in workOrder.PackingUnits)
