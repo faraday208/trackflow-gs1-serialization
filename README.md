@@ -89,7 +89,7 @@ The quickest way is the walkthrough script, which runs the whole flow shown in t
 scripts/demo.sh
 ```
 
-`scripts/race-check.sh` is the concurrency proof: it fires deletes and creates of parent and child at the same moment against the running stack and checks SQL Server for orphans (live rows under soft-deleted parents).
+`scripts/race-check.sh` is the concurrency proof: against the running stack it fires deletes and creates of parent and child at the same moment (checking SQL Server for orphans: live rows under soft-deleted parents), simultaneous creates with the same GLN or GTIN (exactly one wins, the other gets 400), and simultaneous aggregations of several work orders of one company (no duplicate SSCC). It exits non-zero on any integrity violation, 5xx or unexpected answer.
 
 Or explore the endpoints in Swagger UI:
 
@@ -162,7 +162,7 @@ Nothing secret is stored in the repository. The API reads its connection string 
 - No authentication or authorization, and no multi-tenancy.
 - Deleting is a soft delete: rows get `IsDeleted` / `DeletedAt` and disappear from the API, but stay in the database. There is no endpoint to list or restore them and no audit trail of who deleted what.
 - Parent/child integrity under soft delete is protected by a lock on the parent row (customer, product, work order), so concurrent delete and create requests cannot leave a live child under a deleted parent. The other half of the database's old guarantees is unchanged: status updates from print, verify and the PLC simulation are not serialized against a delete and may touch a row that was just deleted.
-- SSCC allocation is not safe under concurrent requests: the next serial reference is read as the highest stored SSCC, and the row lock only serializes requests for the same work order, not for the same company prefix.
+- SSCC serial references are reserved from a counter per company prefix (7 digits, taken from the customer GLN), so concurrent aggregations never collide, but the numbering has gaps (a block is reserved per request, and references of soft-deleted packing units are never reused). A prefix has 999,999,999 references; when they run out the request is rejected with a validation error. Customers whose GLNs share a prefix share the counter.
 - Migrations are applied automatically at startup, which suits a demo but not a production deployment.
 
 ## License

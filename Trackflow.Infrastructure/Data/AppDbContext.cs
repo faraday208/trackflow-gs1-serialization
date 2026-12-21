@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<SerialNumber> SerialNumbers => Set<SerialNumber>();
     public DbSet<PackingUnit> PackingUnits => Set<PackingUnit>();
+    public DbSet<SsccCounter> SsccCounters => Set<SsccCounter>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

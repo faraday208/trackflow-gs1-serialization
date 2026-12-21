@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
 using Trackflow.Domain.Entities;
@@ -72,8 +73,8 @@ public sealed class TestDb : IDisposable
     }
 
     /// <summary>A second context on the same database, standing in for a concurrent request with its own change tracker.</summary>
-    public AppDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
+    public AppDbContext NewContext(params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).AddInterceptors(interceptors).Options);
 
     public void Dispose()
     {

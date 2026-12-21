@@ -8,6 +8,8 @@ namespace Trackflow.Application.Services;
 
 public class ProductService
 {
+    private const string DuplicateGtinMessage = "A product with this GTIN already exists";
+
     private readonly AppDbContext _context;
     private readonly GS1Service _gs1Service;
 
@@ -92,7 +94,7 @@ public class ProductService
             };
 
             _context.Products.Add(product);
-            await _context.SaveChangesAsync();
+            await SaveAsync();
 
             return new ProductDto
             {
@@ -141,7 +143,7 @@ public class ProductService
                 product.GTIN = gtin;
                 product.Name = dto.Name;
 
-                await _context.SaveChangesAsync();
+                await SaveAsync();
 
                 return new ProductDto
                 {
@@ -176,6 +178,23 @@ public class ProductService
     {
         var exists = await _context.Products.AnyAsync(p => p.GTIN == gtin && p.Id != excludeProductId);
         if (exists)
-            throw new ArgumentException("A product with this GTIN already exists");
+            throw new ArgumentException(DuplicateGtinMessage);
+    }
+
+    /// <summary>
+    /// The GTIN check above can be stale when two requests carry the same GTIN (under different customers they hold
+    /// different customer locks); the unique index then rejects the later write, which is answered like the sequential
+    /// duplicate (400) instead of failing with 500. The exception leaves the parent-lock transaction, which rolls back.
+    /// </summary>
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (_context.IsUniqueViolation<Product>(ex, nameof(Product.GTIN)))
+        {
+            throw new ArgumentException(DuplicateGtinMessage, ex);
+        }
     }
 }

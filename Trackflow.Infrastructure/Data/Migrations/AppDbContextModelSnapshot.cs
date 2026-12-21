@@ -229,6 +229,20 @@ namespace Trackflow.Infrastructure.Data.Migrations
                     b.ToTable("SerialNumbers", (string)null);
                 });
 
+            modelBuilder.Entity("Trackflow.Domain.Entities.SsccCounter", b =>
+                {
+                    b.Property<string>("CompanyPrefix")
+                        .HasMaxLength(7)
+                        .HasColumnType("nvarchar(7)");
+
+                    b.Property<long>("NextReference")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("CompanyPrefix");
+
+                    b.ToTable("SsccCounters", (string)null);
+                });
+
             modelBuilder.Entity("Trackflow.Domain.Entities.WorkOrder", b =>
                 {
                     b.Property<Guid>("Id")

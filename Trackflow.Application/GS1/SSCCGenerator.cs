@@ -2,6 +2,9 @@ namespace Trackflow.Application.GS1;
 
 public class SSCCGenerator
 {
+    /// <summary>Highest serial reference that fits the 9 digits an SSCC has after a 7-digit company prefix.</summary>
+    public const int MaxSerialReference = 999_999_999;
+
     private readonly string _companyPrefix;
     private int _serialCounter;
     private readonly object _lock = new();

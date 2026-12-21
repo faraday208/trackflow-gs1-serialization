@@ -56,13 +56,16 @@ public class AggregationService
                 unit.MarkDeleted();
             await _context.SaveChangesAsync();
 
-            var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+            var boxCount = (int)Math.Ceiling((double)availableSerials.Count / workOrder.BoxCapacity);
+            var palletCount = (int)Math.Ceiling((double)boxCount / workOrder.PalletCapacity);
+
+            // One block for the whole run: every box and pallet of this call gets a reference from it
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, boxCount + palletCount));
 
             var boxes = new List<PackingUnit>();
             var pallets = new List<PackingUnit>();
 
             // Create the boxes
-            var boxCount = (int)Math.Ceiling((double)availableSerials.Count / workOrder.BoxCapacity);
             for (int i = 0; i < boxCount; i++)
             {
                 var box = new PackingUnit
@@ -88,7 +91,6 @@ public class AggregationService
             }
 
             // Create the pallets
-            var palletCount = (int)Math.Ceiling((double)boxes.Count / workOrder.PalletCapacity);
             for (int i = 0; i < palletCount; i++)
             {
                 var pallet = new PackingUnit
@@ -157,7 +159,7 @@ public class AggregationService
                 throw new ArgumentException("Some serial numbers are not eligible. Only verified (Verified) and not yet aggregated serials can be selected.");
 
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-            var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1));
 
             var box = new PackingUnit
             {
@@ -207,7 +209,7 @@ public class AggregationService
                 throw new ArgumentException("Some boxes are not available");
 
             var companyPrefix = GetCompanyPrefix(workOrder.Product.Customer.GLN);
-            var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
+            var ssccGenerator = new SSCCGenerator(companyPrefix, await ReserveSerialReferencesAsync(companyPrefix, 1));
 
             var pallet = new PackingUnit
             {
@@ -276,19 +278,83 @@ public class AggregationService
     }
 
     /// <summary>
-    /// Next free SSCC serial reference for the company prefix, taken from the highest SSCC
-    /// already stored (across all work orders) so generated SSCCs never collide with existing ones.
+    /// Reserves <paramref name="count"/> consecutive SSCC serial references for the company prefix and returns the first.
     /// SSCC layout: extension digit (1) + company prefix (7) + serial reference (9) + check digit (1).
+    /// <para>
+    /// The reference counter of the prefix (<see cref="SsccCounter"/>) is advanced by one atomic UPDATE. The UPDATE takes
+    /// an exclusive row lock that the database holds until the caller's transaction ends, so concurrent requests for the
+    /// same prefix (also for different work orders, which the work order lock does not serialize) queue up behind it and
+    /// each gets its own block. A reserved block is never handed out again; references of a request that is rolled back
+    /// are given back with it, and gaps are harmless. Soft-deleted packing units keep their references.
+    /// </para>
+    /// Must run inside the caller's transaction (all callers hold the work order lock, which provides one).
     /// </summary>
-    private async Task<int> NextSerialReferenceAsync(string companyPrefix)
+    /// <exception cref="ArgumentException">The serial reference space of the prefix cannot hold <paramref name="count"/> more references.</exception>
+    private async Task<int> ReserveSerialReferencesAsync(string companyPrefix, int count)
+    {
+        if (_context.Database.CurrentTransaction == null)
+            throw new InvalidOperationException("SSCC references must be reserved inside the transaction that stores them");
+
+        const long firstBeyondCapacity = SSCCGenerator.MaxSerialReference + 1L;
+        while (true)
+        {
+            // The capacity check is part of the UPDATE, so no block can ever run past the last reference
+            var reserved = await _context.SsccCounters
+                .Where(c => c.CompanyPrefix == companyPrefix && c.NextReference + count <= firstBeyondCapacity)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.NextReference, c => c.NextReference + count));
+
+            if (reserved == 1)
+            {
+                // Our UPDATE holds the row lock, so nobody can move the counter between it and this read
+                var next = await _context.SsccCounters
+                    .Where(c => c.CompanyPrefix == companyPrefix)
+                    .Select(c => c.NextReference)
+                    .SingleAsync();
+                return (int)(next - count);
+            }
+
+            var current = await _context.SsccCounters
+                .Where(c => c.CompanyPrefix == companyPrefix)
+                .Select(c => (long?)c.NextReference)
+                .SingleOrDefaultAsync();
+
+            if (current == null)
+            {
+                await CreateCounterAsync(companyPrefix);
+                continue;
+            }
+
+            if (current.Value + count > firstBeyondCapacity)
+                throw new ArgumentException(
+                    $"The SSCC serial references of company prefix {companyPrefix} are exhausted: " +
+                    $"{count} needed, {firstBeyondCapacity - current.Value} left");
+            // else: another request advanced the counter between our UPDATE and the read; try the UPDATE again
+        }
+    }
+
+    /// <summary>
+    /// First use of a prefix: starts its counter just above the highest SSCC already stored (soft-deleted ones included,
+    /// an issued SSCC is never reissued). The migration seeds the counters of existing databases the same way; this
+    /// covers prefixes that have never been used. If a concurrent request creates the row first, the primary key
+    /// rejects this insert and the caller simply reserves from that row.
+    /// </summary>
+    private async Task CreateCounterAsync(string companyPrefix)
     {
         var ssccStart = "0" + companyPrefix; // extension digit "0" is what SSCCGenerator uses
-        // Soft-deleted packing units still count: an SSCC that was issued is never reissued
         var highest = await _context.PackingUnits
             .IgnoreQueryFilters()
             .Where(p => p.SSCC.StartsWith(ssccStart))
             .MaxAsync(p => p.SSCC);
+        var first = highest == null ? 1L : long.Parse(highest.Substring(ssccStart.Length, 9)) + 1;
 
-        return highest == null ? 1 : int.Parse(highest.Substring(ssccStart.Length, 9)) + 1;
+        try
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO SsccCounters (CompanyPrefix, NextReference) VALUES ({companyPrefix}, {first})");
+        }
+        catch (Exception ex) when (_context.IsUniqueViolation<SsccCounter>(ex, nameof(SsccCounter.CompanyPrefix)))
+        {
+            // Lost to a concurrent creator of the same row; its value is the one that counts
+        }
     }
 }

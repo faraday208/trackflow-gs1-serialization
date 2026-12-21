@@ -8,6 +8,8 @@ namespace Trackflow.Application.Services;
 
 public class CustomerService
 {
+    private const string DuplicateGlnMessage = "A customer with this GLN already exists";
+
     private readonly AppDbContext _context;
     private readonly GS1Service _gs1Service;
 
@@ -60,7 +62,7 @@ public class CustomerService
         };
 
         _context.Customers.Add(customer);
-        await _context.SaveChangesAsync();
+        await SaveAsync();
 
         return new CustomerDto
         {
@@ -100,7 +102,7 @@ public class CustomerService
         customer.GLN = dto.GLN;
         customer.Description = dto.Description;
 
-        await _context.SaveChangesAsync();
+        await SaveAsync();
 
         return new CustomerDto
         {
@@ -119,6 +121,22 @@ public class CustomerService
 
         var exists = await _context.Customers.AnyAsync(c => c.GLN == gln && c.Id != excludeCustomerId);
         if (exists)
-            throw new ArgumentException("A customer with this GLN already exists");
+            throw new ArgumentException(DuplicateGlnMessage);
+    }
+
+    /// <summary>
+    /// The GLN check above can be stale when two requests carry the same GLN; the unique index then rejects the
+    /// later write, which is answered like the sequential duplicate (400) instead of failing with 500.
+    /// </summary>
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (_context.IsUniqueViolation<Customer>(ex, nameof(Customer.GLN)))
+        {
+            throw new ArgumentException(DuplicateGlnMessage, ex);
+        }
     }
 }
