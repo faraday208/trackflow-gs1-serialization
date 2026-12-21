@@ -1,7 +1,11 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
+using Trackflow.API.Authentication;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
 using Trackflow.Infrastructure.Data;
@@ -33,6 +37,17 @@ builder.Services.AddScoped<PrinterService>();
 builder.Services.AddScoped<CameraService>();
 builder.Services.AddScoped<PLCService>();
 
+// API key authentication: a single shared key protects every endpoint that writes (see ApiKeyAuthorizationHandler)
+builder.Services.AddOptions<ApiKeyOptions>().Bind(builder.Configuration.GetSection(ApiKeyOptions.SectionName));
+builder.Services.AddSingleton<IValidateOptions<ApiKeyOptions>, ApiKeyOptionsValidator>();
+builder.Services.AddSingleton<IAuthorizationHandler, ApiKeyAuthorizationHandler>();
+builder.Services.AddAuthentication(ApiKeyDefaults.Scheme)
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, null);
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder(ApiKeyDefaults.Scheme)
+        .AddRequirements(new ApiKeyRequirement())
+        .Build());
+
 // Controllers
 builder.Services.AddControllers();
 
@@ -61,15 +76,36 @@ builder.Services.AddSwaggerGen(options =>
 
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFile));
+
+    options.AddSecurityDefinition(ApiKeyDefaults.Scheme, new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+    {
+        Type = Microsoft.OpenApi.Models.SecuritySchemeType.ApiKey,
+        In = Microsoft.OpenApi.Models.ParameterLocation.Header,
+        Name = ApiKeyDefaults.HeaderName,
+        Description = "Shared API key, required by every endpoint that writes."
+    });
+    options.OperationFilter<ApiKeySwaggerFilter>();
 });
 
 var app = builder.Build();
 
-// Auto-migrate database
+// Reading the options validates them: outside Development the application refuses to start without an API key
+if (!app.Services.GetRequiredService<IOptions<ApiKeyOptions>>().Value.IsConfigured)
+{
+    app.Logger.LogWarning(
+        "Auth:ApiKey is not configured: authentication is DISABLED and every endpoint is open " +
+        "(allowed in the Development environment only). Set Auth__ApiKey to protect the write endpoints.");
+}
+
+// Auto-migrate database (the migrations are written for SQL Server; any other provider, e.g. the SQLite
+// database of the integration tests, gets its schema from the model instead)
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
+    if (db.Database.IsSqlServer())
+        db.Database.Migrate();
+    else
+        db.Database.EnsureCreated();
 }
 
 // Swagger
@@ -82,6 +118,8 @@ app.UseSwaggerUI(options =>
 
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 
 // Health check endpoints
@@ -134,3 +172,6 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
 });
 
 app.Run();
+
+// Lets the integration tests host the application (WebApplicationFactory<Program>)
+public partial class Program;

@@ -2,11 +2,14 @@
 # Walks through the whole flow against a running API:
 # customer -> product -> work order -> print -> verify -> aggregate -> DataMatrix.
 # Requires curl and jq. Usage: scripts/demo.sh [api-base-url]
+# If the API is protected, export TRACKFLOW_API_KEY first; it is sent as the X-Api-Key header.
 set -euo pipefail
 
 API="${1:-http://localhost:5101}"
 
-post() { curl -fsS -X POST "$API$1" -H 'Content-Type: application/json' ${2:+-d "$2"}; }
+key=${TRACKFLOW_API_KEY:-}
+
+post() { curl -fsS -X POST "$API$1" -H 'Content-Type: application/json' ${key:+-H "X-Api-Key: $key"} ${2:+-d "$2"}; }
 get()  { curl -fsS "$API$1"; }
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$1"; }
 

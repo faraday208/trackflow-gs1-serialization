@@ -150,16 +150,33 @@ It connects to `http://localhost:5101` by default.
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 ```
 
-The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation.
+The API tests (authentication) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation.
 
 ## Configuration
 
 Nothing secret is stored in the repository. The API reads its connection string from the `ConnectionStrings__DefaultConnection` environment variable, which Docker Compose builds from `.env`. To run the API outside Docker, set that variable or use `dotnet user-secrets`.
 
+### Authentication
+
+Every endpoint that writes (POST, PUT, PATCH, DELETE) requires an API key in the `X-Api-Key` header. It is a standard ASP.NET Core authentication scheme (`ApiKey`) plus a fallback authorization policy, so a new write endpoint is protected by default. A missing or wrong key answers `401` with a generic `application/problem+json` body and `WWW-Authenticate: ApiKey`. The key is compared in constant time and never logged.
+
+Open without a key: all GET endpoints (lists, details, DataMatrix image, ZPL labels, work order status), `/health*` and `/api/health*`, Swagger, and `POST /api/gs1/parse` (pure computation, writes nothing). Note that the simulation steps that change state (PLC start/stop, print, verify, aggregate, reset) are writes and need the key.
+
+The key comes from the `Auth__ApiKey` environment variable (configuration `Auth:ApiKey`). With Docker Compose set `TRACKFLOW_API_KEY` in `.env` or in the shell:
+
+```bash
+export TRACKFLOW_API_KEY=$(openssl rand -hex 32)
+docker compose up -d
+curl -X POST http://localhost:5101/api/customers -H "X-Api-Key: $TRACKFLOW_API_KEY" -H 'Content-Type: application/json' -d '{...}'
+scripts/demo.sh            # reads TRACKFLOW_API_KEY, as do scripts/race-check.sh and the Windows client
+```
+
+Without a key the behaviour depends on the environment: in `Development` (what `docker compose up` uses) authentication is switched off, all endpoints work without a header and the API logs a warning at startup; in any other environment the API refuses to start. A key that is configured is enforced in every environment, Development included. In Swagger UI use the "Authorize" button to enter the key.
+
 ## Limitations
 
 - Printer, camera and PLC are simulations; line state is kept in memory and is lost on restart.
-- No authentication or authorization, and no multi-tenancy.
+- Authentication is one shared API key for all write endpoints: no users, no roles, no per-client keys, no key rotation without a restart, no rate limiting, and reads are open. It is demo-grade protection, not an identity system. The key travels in a header, so use HTTPS when the API is reachable beyond localhost (the compose stack serves plain HTTP). There is no multi-tenancy.
 - Deleting is a soft delete: rows get `IsDeleted` / `DeletedAt` and disappear from the API, but stay in the database. There is no endpoint to list or restore them and no audit trail of who deleted what.
 - Parent/child integrity under soft delete is protected by a lock on the parent row (customer, product, work order), so concurrent delete and create requests cannot leave a live child under a deleted parent. The other half of the database's old guarantees is unchanged: status updates from print, verify and the PLC simulation are not serialized against a delete and may touch a row that was just deleted.
 - SSCC serial references are reserved from a counter per company prefix (7 digits, taken from the customer GLN), so concurrent aggregations never collide, but the numbering has gaps (a block is reserved per request, and references of soft-deleted packing units are never reused). A prefix has 999,999,999 references; when they run out the request is rejected with a validation error. Customers whose GLNs share a prefix share the counter.

@@ -15,6 +15,11 @@ public class ApiClient
     public ApiClient(string baseUrl = "http://localhost:5101")
     {
         _httpClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
+
+        // Optional API key for protected servers: set the TRACKFLOW_API_KEY environment variable before starting the client
+        var apiKey = Environment.GetEnvironmentVariable("TRACKFLOW_API_KEY");
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            _httpClient.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
     }
 
     public string BaseUrl => _httpClient.BaseAddress?.ToString() ?? "";

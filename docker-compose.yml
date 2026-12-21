@@ -29,6 +29,7 @@ services:
         condition: service_healthy
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      - Auth__ApiKey=${TRACKFLOW_API_KEY:-}
       - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=TrackflowDb;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true
 
 volumes:

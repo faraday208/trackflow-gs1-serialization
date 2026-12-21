@@ -1,4 +1,7 @@
 @Trackflow.API_HostAddress = http://localhost:5101
+# Only needed when the API runs with an API key (Auth__ApiKey / TRACKFLOW_API_KEY). Set it in an http-client.env.json
+# or here for local use; do not commit a real key.
+@apiKey =
 
 ### Liveness
 GET {{Trackflow.API_HostAddress}}/health/live
@@ -22,6 +25,16 @@ Content-Type: application/json
 
 {
   "data": "(01)04006381333931(21)0000000001(17)280630(10)LOT2026A"
+}
+
+### Create a customer (write endpoint: needs the X-Api-Key header when the API is protected; take a valid GLN from GET /api/customers/generate-gln)
+POST {{Trackflow.API_HostAddress}}/api/customers
+Content-Type: application/json
+X-Api-Key: {{apiKey}}
+
+{
+  "companyName": "Acme Pharma",
+  "gln": "0000000000000"
 }
 
 ### ZPL label of a serial number (replace the id with a serial id from /api/workorders/{id}/detail)

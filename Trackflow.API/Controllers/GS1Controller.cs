@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Trackflow.Application.GS1;
 using Trackflow.Shared.DTOs;
@@ -22,6 +23,8 @@ public class GS1Controller : ControllerBase
     /// Element problems (check digit, impossible date) are reported per element with valid=false;
     /// unknown AIs and broken structure return 400.
     /// </summary>
+    // Pure computation, nothing is written: stays open although it is a POST
+    [AllowAnonymous]
     [HttpPost("parse")]
     [ProducesResponseType(typeof(GS1ParseResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

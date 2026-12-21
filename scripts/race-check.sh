@@ -28,6 +28,8 @@
 # through `docker compose exec sqlserver` with the container's own $MSSQL_SA_PASSWORD (never printed, never read
 # from .env here).
 #
+# If the API is protected, export TRACKFLOW_API_KEY first; it is sent as the X-Api-Key header.
+#
 # Usage: scripts/race-check.sh [-n iterations] [-p parallelism] [-u api-url] [-s "customer product workorder"]
 #   defaults: -n 200 -p 8 -u http://localhost:5101 -s all six scenarios
 set -uo pipefail
@@ -42,7 +44,7 @@ while getopts "n:p:u:s:" opt; do
     p) PAR=$OPTARG ;;
     u) API=$OPTARG ;;
     s) SCENARIOS=$OPTARG ;;
-    *) sed -n '2,32p' "$0"; exit 2 ;;
+    *) sed -n '2,34p' "$0"; exit 2 ;;
   esac
 done
 
@@ -52,6 +54,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 : >"$WORK/results.txt"
 GTIN_BASE=$(((RANDOM * 32768 + RANDOM) % 400000000))
+export TRACKFLOW_API_KEY="${TRACKFLOW_API_KEY:-}"
 export API WORK RUN GTIN_BASE N
 
 # GS1 mod-10 check digit: weights 3,1,3,... starting from the rightmost digit.
@@ -69,7 +72,7 @@ call() {
   local scenario=$1 label=$2 method=$3 path=$4 body=${5:-} out code
   out=$(mktemp -p "$WORK")
   code=$(curl -sS --max-time 60 -o "$out" -w '%{http_code}' -X "$method" "$API$path" \
-    -H 'Content-Type: application/json' ${body:+-d "$body"} 2>/dev/null) || code=000
+    -H 'Content-Type: application/json' ${TRACKFLOW_API_KEY:+-H "X-Api-Key: $TRACKFLOW_API_KEY"} ${body:+-d "$body"} 2>/dev/null) || code=000
   echo "$scenario|$label|$code" >>"$WORK/results.txt"
   cat "$out"
   rm -f "$out"
