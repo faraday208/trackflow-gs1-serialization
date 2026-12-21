@@ -1,0 +1,16 @@
+.status {
+    display: inline-block;
+    padding: 0 0.5rem;
+    border: 1px solid currentColor;
+    border-radius: var(--radius);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.status-generated { color: var(--st-generated); border-style: dashed; }
+.status-printed { color: var(--st-printed); }
+.status-verified { color: var(--st-verified); }
+.status-packed { background: var(--st-packed-bg); color: var(--st-packed-fg); border-color: var(--st-packed-bg); }
+.status-rejected { background: var(--st-rejected); color: var(--st-rejected-fg); border-color: var(--st-rejected); }
+.status-cancelled { color: var(--st-rejected); }

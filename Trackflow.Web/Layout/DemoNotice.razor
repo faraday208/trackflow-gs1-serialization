@@ -1,0 +1,20 @@
+@inject PanelMeta Meta
+
+@if (_meta is { Demo: true })
+{
+    <div class="demo-notice">
+        <p>
+            Demo with sample data from a fictional company; printer, camera and PLC are simulated.
+            @if (_meta.NextResetAt is { } reset)
+            {
+                <span>The data is reset next at <time datetime="@reset.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ")">@reset.UtcDateTime.ToString("yyyy-MM-dd HH:mm") UTC</time>.</span>
+            }
+        </p>
+    </div>
+}
+
+@code {
+    private MetaDto? _meta;
+
+    protected override async Task OnInitializedAsync() => _meta = await Meta.GetAsync();
+}

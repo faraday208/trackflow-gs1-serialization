@@ -52,8 +52,9 @@ A serial number moves through `Generated → Printed → Verified / Rejected →
 Trackflow.Domain          Entities: Customer, Product, WorkOrder, SerialNumber, PackingUnit
 Trackflow.Application     GS1 logic (check digits, element strings, SSCC, DataMatrix) and services
 Trackflow.Infrastructure  EF Core DbContext, entity configurations, migrations (SQL Server; the live demo uses SQLite)
-Trackflow.Shared          DTOs and enums shared by the API and the client
-Trackflow.API             ASP.NET Core Web API, OpenAPI document + Swagger UI, health checks
+Trackflow.Shared          DTOs and enums shared by the API, the web panel and the client
+Trackflow.Web             Blazor WebAssembly panel (shell and work order detail), served by the API at `/`
+Trackflow.API             ASP.NET Core Web API, hosts the panel, OpenAPI document + Swagger UI, health checks
 Trackflow.Client          Windows Forms operator client that talks to the API
 Trackflow.Tests           xUnit tests (GS1 logic and services on in-memory SQLite)
 ```
@@ -180,7 +181,7 @@ dotnet test Trackflow.Tests/Trackflow.Tests.csproj
 
 The API tests (authentication and every controller) run the real HTTP pipeline on SQLite in memory, so they need no SQL Server. The tests cover the check digit calculation against known GTINs, element string format, SSCC generation, work order validation, serial range overlap, aggregation, DataMatrix encoding (including a decode round trip), element string parsing and ZPL label generation. The printer and camera simulations fail units at random and the random source is not injectable, so their tests assert the invariants that hold for every outcome (status matches the reported result, counts add up) and use tampered barcodes and the manual retry for the deterministic paths.
 
-Measured line coverage is about 99% and branch coverage about 94% (845 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
+Measured line coverage is about 99% and branch coverage about 94% (882 tests, EF Core migrations excluded; the EPCIS export code is covered at 100% of lines and branches); the figure moves by a few tenths between runs because the simulated printer and camera fail at random. The remaining lines are SQL Server only code (the startup migration and the demo reset on SQL Server), one private defensive guard and a few unreachable branches. The Windows Forms client (`Trackflow.Client`) is not covered. Most tests use SQLite in memory as a stand-in for SQL Server; the demo, rate limit, resource limit and SQLite concurrency tests host the API on a real SQLite file with real concurrent requests (duplicate values, parent locks, SSCC allocation, a write lock held by another process). Locking and deadlock behaviour on SQL Server is not measured by the tests (see `scripts/race-check.sh`). To reproduce the measurement:
 
 ```bash
 dotnet test Trackflow.Tests/Trackflow.Tests.csproj --collect:"XPlat Code Coverage" --results-directory TestResults \
@@ -191,7 +192,7 @@ The report is `TestResults/<guid>/coverage.cobertura.xml` (git-ignored).
 
 ## Live demo
 
-A public instance of the demo runs at https://trackflow.ahmetfarukalacam.com. The landing page is the Swagger UI. Everything that only reads (GET) works without a key; to create, change or delete data click **Authorize** and enter the demo API key: `demo-ab4179597d26d177e9b2cc36`. The key is published here on purpose: the instance is a shared sandbox whose data is thrown away every day, and the limits below protect it, not the key.
+A public instance of the demo runs at https://trackflow.ahmetfarukalacam.com. The root address serves the web panel (the Swagger UI is at `/swagger`). Everything that only reads (GET) works without a key; to create, change or delete data click **Authorize** and enter the demo API key: `demo-ab4179597d26d177e9b2cc36`. The key is published here on purpose: the instance is a shared sandbox whose data is thrown away every day, and the limits below protect it, not the key.
 
 It is the same code as the default stack, with a few switches (the sections below are the details):
 

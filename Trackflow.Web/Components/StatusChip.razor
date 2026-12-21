@@ -1,0 +1,31 @@
+@* A status is always its name in text, drawn in the status colour; the colour never carries it alone. *@
+<span class="status status-@Tone">@Text</span>
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    /// <summary>generated (neutral outline), printed (ink outline), verified (green), packed (solid ink), rejected (red).</summary>
+    [Parameter, EditorRequired] public string Tone { get; set; } = "generated";
+
+    public static string ToneOf(SerialNumberStatus status) => status switch
+    {
+        SerialNumberStatus.Generated => "generated",
+        SerialNumberStatus.Printed => "printed",
+        SerialNumberStatus.Verified => "verified",
+        SerialNumberStatus.Aggregated => "packed",
+        _ => "rejected"
+    };
+
+    public static string ToneOf(WorkOrderStatus status) => status switch
+    {
+        WorkOrderStatus.Created => "generated",
+        WorkOrderStatus.InProgress => "printed",
+        WorkOrderStatus.Completed => "verified",
+        _ => "cancelled"
+    };
+
+    public static string NameOf(WorkOrderStatus status) => status switch
+    {
+        WorkOrderStatus.InProgress => "In progress",
+        _ => status.ToString()
+    };
+}

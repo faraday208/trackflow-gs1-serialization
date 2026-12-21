@@ -1,0 +1,53 @@
+@page "/"
+@inject TrackflowApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Trackflow</PageTitle>
+
+<div class="page">
+    @switch (_state)
+    {
+        case State.Loading:
+            <div class="skeleton" role="status" aria-label="Loading work orders"><div class="sk-line sk-title"></div><div class="sk-block"></div></div>
+            break;
+        case State.Empty:
+            <h1 tabindex="-1">No work orders yet</h1>
+            <p>The API has no work orders to show. Create one through the <a href="/swagger" target="_blank" rel="noopener">API</a> and it appears here.</p>
+            break;
+        case State.Failed:
+            <ErrorPanel Title="@(_failure!.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "Work orders could not be loaded")" Message="@_failure.Message" OnRetry="LoadAsync" />
+            break;
+    }
+</div>
+
+@code {
+    private enum State { Loading, Empty, Failed }
+
+    private State _state = State.Loading;
+    private LoadFailure? _failure;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _state = State.Loading;
+        try
+        {
+            var orders = await Api.GetWorkOrdersAsync();
+            if (orders.Count == 0)
+            {
+                _state = State.Empty;
+                return;
+            }
+
+            // The featured order is one that went through the whole line, so the hierarchy has something to show
+            var featured = orders.FirstOrDefault(o => o.Status == WorkOrderStatus.Completed) ?? orders[0];
+            Navigation.NavigateTo($"work-orders/{featured.Id}", replace: true);
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            _failure = LoadFailure.From(e);
+            _state = State.Failed;
+        }
+    }
+}

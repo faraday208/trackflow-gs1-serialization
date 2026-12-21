@@ -4,12 +4,14 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Copy the build configuration and the csproj files, then restore
+# Copy the build configuration and the csproj files, then restore (Trackflow.Web is the Blazor WebAssembly panel that
+# the API publishes into its wwwroot)
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY Trackflow.Domain/Trackflow.Domain.csproj Trackflow.Domain/
 COPY Trackflow.Application/Trackflow.Application.csproj Trackflow.Application/
 COPY Trackflow.Infrastructure/Trackflow.Infrastructure.csproj Trackflow.Infrastructure/
 COPY Trackflow.Shared/Trackflow.Shared.csproj Trackflow.Shared/
+COPY Trackflow.Web/Trackflow.Web.csproj Trackflow.Web/
 COPY Trackflow.API/Trackflow.API.csproj Trackflow.API/
 RUN dotnet restore Trackflow.API/Trackflow.API.csproj
 
@@ -18,6 +20,7 @@ COPY Trackflow.Domain/ Trackflow.Domain/
 COPY Trackflow.Application/ Trackflow.Application/
 COPY Trackflow.Infrastructure/ Trackflow.Infrastructure/
 COPY Trackflow.Shared/ Trackflow.Shared/
+COPY Trackflow.Web/ Trackflow.Web/
 COPY Trackflow.API/ Trackflow.API/
 RUN dotnet publish Trackflow.API/Trackflow.API.csproj -c Release -o /app/publish --no-restore
 

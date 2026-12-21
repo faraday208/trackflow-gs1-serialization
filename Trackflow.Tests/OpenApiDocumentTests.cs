@@ -77,10 +77,6 @@ public class OpenApiDocumentTests
         using var factory = new ApiFactory("a-key", "Production");
         using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
 
-        var landing = await client.GetAsync("/");
-        Assert.Equal(HttpStatusCode.Redirect, landing.StatusCode);
-        Assert.Equal("/swagger", landing.Headers.Location?.OriginalString);
-
         var index = await client.GetAsync("/swagger/index.html");
         Assert.Equal(HttpStatusCode.OK, index.StatusCode);
         Assert.Equal("text/html", index.Content.Headers.ContentType?.MediaType);

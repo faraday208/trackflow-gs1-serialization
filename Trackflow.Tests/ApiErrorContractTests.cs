@@ -230,7 +230,7 @@ public class ApiErrorContractTests
             services.AddTransient<IStartupFilter, ThrowingEndpointFilter>()));
         using var client = factory.CreateClient();
 
-        var response = await client.GetAsync("/__throw-argument-exception");
+        var response = await client.GetAsync("/api/__throw-argument-exception");
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.DoesNotContain("do-not-leak", await response.Content.ReadAsStringAsync());
@@ -273,7 +273,7 @@ public class ApiErrorContractTests
     }
 
     [Fact]
-    public async Task StatusCodePages_LeaveRedirectAndHealthUntouched()
+    public async Task StatusCodePages_LeavePanelAndHealthUntouched()
     {
         using var factory = new ApiFactory(null);
         using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
@@ -281,8 +281,8 @@ public class ApiErrorContractTests
         var root = await client.GetAsync("/");
         var health = await client.GetAsync("/health/live");
 
-        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
-        Assert.Equal("/swagger", root.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, root.StatusCode);
+        Assert.Equal("text/html", root.Content.Headers.ContentType?.MediaType);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
         Assert.Equal("application/json", health.Content.Headers.ContentType?.MediaType);
     }
@@ -303,7 +303,7 @@ public class ApiErrorContractTests
 
         Assert.DoesNotContain(logs.Entries, e => e.Level >= LogLevel.Error);
 
-        var response = await client.GetAsync("/__throw-argument-exception");
+        var response = await client.GetAsync("/api/__throw-argument-exception");
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Contains(logs.Entries, e => e.Level == LogLevel.Error
@@ -359,12 +359,13 @@ public class ApiErrorContractTests
     }
 
     /// <summary>Adds a path after the application pipeline that throws an ArgumentException the way a coding error would.</summary>
+    // The path is under /api: any other extension-less address that matches no endpoint is the panel's
     private sealed class ThrowingEndpointFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             next(app);
-            app.Use((context, nextMiddleware) => context.Request.Path == "/__throw-argument-exception"
+            app.Use((context, nextMiddleware) => context.Request.Path == "/api/__throw-argument-exception"
                 ? throw new ArgumentException("do-not-leak")
                 : nextMiddleware(context));
         };

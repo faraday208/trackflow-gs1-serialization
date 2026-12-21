@@ -1,0 +1,72 @@
+@page "/work-orders"
+@inject TrackflowApi Api
+
+<PageTitle>Work orders - Trackflow</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Work orders</h1>
+    @if (_orders is null && _failure is null)
+    {
+        <div class="skeleton" role="status" aria-label="Loading work orders"><div class="sk-block sk-tall"></div></div>
+    }
+    else if (_failure is not null)
+    {
+        <ErrorPanel Title="@(_failure.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "Work orders could not be loaded")" Message="@_failure.Message" OnRetry="LoadAsync" />
+    }
+    else if (_orders!.Count == 0)
+    {
+        <p>There are no work orders yet.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <caption class="visually-hidden">Work orders</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Lot</th>
+                        <th scope="col">Product</th>
+                        <th scope="col" class="num">Quantity</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Expiry</th>
+                        <th scope="col"><span class="visually-hidden">Details</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var order in _orders)
+                    {
+                        <tr>
+                            <th scope="row" class="code"><a href="work-orders/@order.Id">@order.LotNumber</a></th>
+                            <td>@order.ProductName</td>
+                            <td class="num">@order.Quantity</td>
+                            <td><StatusChip Text="@StatusChip.NameOf(order.Status)" Tone="@StatusChip.ToneOf(order.Status)" /></td>
+                            <td class="code">@order.ExpiryDate.ToString("yyyy-MM-dd")</td>
+                            <td><a href="work-orders/@order.Id">Open<span class="visually-hidden"> work order @order.LotNumber</span></a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<WorkOrderDto>? _orders;
+    private LoadFailure? _failure;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _failure = null;
+        _orders = null;
+        try
+        {
+            _orders = await Api.GetWorkOrdersAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            _failure = LoadFailure.From(e);
+        }
+    }
+}

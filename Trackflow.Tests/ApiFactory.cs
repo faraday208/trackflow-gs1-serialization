@@ -29,6 +29,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+        // Outside Development the host does not read the manifest of the referenced Trackflow.Web project on its own; the panel is served from it
+        builder.UseStaticWebAssets();
         // Program insists on a connection string; the value is never used because the context is replaced below
         builder.UseSetting("ConnectionStrings:DefaultConnection", "Server=unused;Database=unused");
         if (_apiKey is not null)

@@ -1,0 +1,10 @@
+@* A write action of the API that this panel shows but does not offer: visitors are read-only. *@
+<button type="button" class="btn btn-locked" disabled aria-disabled="true" title="@Reason">
+    <Icon Name="lock" />
+    <span>@Label</span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string Reason { get; set; } = "Needs an API key";
+}

@@ -1,0 +1,59 @@
+@* The right-hand side: the label of whatever is selected in the tree. *@
+<section class="detail" aria-labelledby="node-title">
+    @if (Node is null)
+    {
+        <h2 id="node-title">Nothing selected</h2>
+        @if (Detail.SerialNumbers.Count == 0)
+        {
+            <p class="detail-empty">Serial numbers, boxes and pallets with their labels appear here once the work order has serials.</p>
+        }
+        else if (Detail.PackingUnits.Count == 0)
+        {
+            <p class="detail-empty">
+                Nothing is packed in this work order yet. Once its serials are printed and verified and the work order is
+                aggregated, its boxes and pallets appear in the hierarchy with an SSCC logistic label each. Pick a serial
+                number to see its DataMatrix and element string now.
+            </p>
+        }
+        else
+        {
+            <p class="detail-empty">Select a pallet, box or serial number in the hierarchy to see its label.</p>
+        }
+    }
+    else
+    {
+        <h2 id="node-title">@Node.Title</h2>
+        @if (Node.Parent is { Selectable: true } parent)
+        {
+            <p class="detail-parent">
+                @(Node.Kind == PackNodeKind.Serial ? "Packed in" : "On")
+                <button type="button" class="link" @onclick="() => OnSelect.InvokeAsync(parent)">@parent.Title</button>
+            </p>
+        }
+        else if (Node.Kind != PackNodeKind.Pallet && Node.Parent is null or { Kind: PackNodeKind.Group })
+        {
+            <p class="detail-parent">@(Node.Kind == PackNodeKind.Serial ? "Not packed into a box yet." : "Not on a pallet.")</p>
+        }
+        <figure class="label-figure">
+            @if (Node.Kind == PackNodeKind.Serial)
+            {
+                <UnitLabel Serial="Node.Serial!" />
+            }
+            else
+            {
+                <LogisticLabel Node="Node" Detail="Detail" />
+            }
+            <figcaption>
+                This is an on-screen rendering of the unit's data, drawn by the panel. The label a printer would receive is the ZPL
+                the API returns:
+                <a href="@(Node.Kind == PackNodeKind.Serial ? TrackflowApi.SerialZplUrl(Node.Id!.Value) : TrackflowApi.PackingUnitZplUrl(Node.Id!.Value))" target="_blank" rel="noopener">open the ZPL label<Icon Name="external" Size="12" /></a>
+            </figcaption>
+        </figure>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public WorkOrderDetailDto Detail { get; set; } = null!;
+    [Parameter] public PackNode? Node { get; set; }
+    [Parameter] public EventCallback<PackNode> OnSelect { get; set; }
+}

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Trackflow.Web</RootNamespace>
+    <!-- The panel is shipped trimmed; the default invariant globalization keeps the download smaller (dates are formatted by hand) -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Trackflow.Shared\Trackflow.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

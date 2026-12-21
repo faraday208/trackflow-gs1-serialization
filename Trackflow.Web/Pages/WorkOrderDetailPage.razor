@@ -1,0 +1,126 @@
+@page "/work-orders/{Id:guid}"
+@implements IDisposable
+@inject TrackflowApi Api
+@inject PanelMeta Meta
+@inject NavigationManager Navigation
+
+<PageTitle>@(_detail is null ? "Work order" : $"Work order {_detail.LotNumber}") - Trackflow</PageTitle>
+
+<div class="page">
+    @if (_failure is not null)
+    {
+        @if (_failure.Kind == LoadFailureKind.NotFound)
+        {
+            <ErrorPanel Title="Work order not found" Message="There is no work order with this id. It may have been removed by the daily demo reset.">
+                <a class="btn" href="work-orders">Back to the work orders</a>
+            </ErrorPanel>
+        }
+        else
+        {
+            <ErrorPanel Title="@(_failure.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "Work order could not be loaded")" Message="@_failure.Message" OnRetry="LoadAsync" />
+        }
+    }
+    else if (_detail is null || _tree is null)
+    {
+        <DetailSkeleton />
+    }
+    else
+    {
+        <WorkOrderHeader Detail="_detail" />
+        <StatusPipeline Counts="_counts!" />
+        @if (_counts!.Rejected > 0)
+        {
+            <p class="note">@_counts.Rejected rejected @(_counts.Rejected == 1 ? "serial was" : "serials were") not accepted by the camera check and stay@(_counts.Rejected == 1 ? "s" : "") outside the boxes until re-verified.</p>
+        }
+        <WorkOrderActions WriteProtected="_writeProtected" />
+        <div class="columns">
+            <section class="tree-pane" aria-label="Hierarchy">
+                <PackTree Model="_tree" SelectedId="_selected?.Id" OnSelect="Select" />
+            </section>
+            <div class="detail-pane">
+                <NodeDetail Detail="_detail" Node="_selected" OnSelect="Select" />
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private WorkOrderDetailDto? _detail;
+    private PackTreeModel? _tree;
+    private StatusCounts? _counts;
+    private PackNode? _selected;
+    private LoadFailure? _failure;
+    private bool _writeProtected = true;
+    private Guid _loadedId;
+    private CancellationTokenSource? _cts;
+
+    [Parameter] public Guid Id { get; set; }
+
+    /// <summary>The selected node lives in the address (<c>?node=</c>), so a copied link opens the same label.</summary>
+    [SupplyParameterFromQuery(Name = "node")] public Guid? NodeId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id != _loadedId)
+        {
+            _loadedId = Id;
+            await LoadAsync();
+        }
+        else
+        {
+            ResolveSelection();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _failure = null;
+        _detail = null;
+        _tree = null;
+        _selected = null;
+        StateHasChanged();
+        try
+        {
+            var meta = await Meta.GetAsync();
+            _writeProtected = meta?.WriteProtected ?? true;
+            var detail = await Api.GetWorkOrderDetailAsync(Id, token);
+            _detail = detail;
+            _tree = PackTreeModel.Build(detail);
+            _counts = StatusCounts.From(detail.SerialNumbers);
+            ResolveSelection();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // a newer load took over
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            _failure = LoadFailure.From(e);
+        }
+    }
+
+    private void ResolveSelection()
+    {
+        if (_tree is null)
+            return;
+        _selected = (NodeId is { } id ? _tree.FindById(id) : null) is { Selectable: true } found
+            ? found
+            : NodeId is null ? _tree.DefaultSelection() : null;
+    }
+
+    private Task Select(PackNode node)
+    {
+        if (node.Id is { } id)
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("node", id), replace: true);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

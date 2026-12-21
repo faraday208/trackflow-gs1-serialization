@@ -1,0 +1,39 @@
+@* Item label of one serial number: GS1 DataMatrix, the element string and the application identifiers inside it. *@
+<div class="label label-unit">
+    <div class="label-block label-symbol">
+        <img class="datamatrix" src="@TrackflowApi.DataMatrixUrl(Serial.Id)" width="144" height="144"
+             alt="GS1 DataMatrix symbol of serial number @Serial.Serial" />
+        <div class="label-symbol-text">
+            <p class="label-caption">GS1 element string</p>
+            <p class="code element-string">@foreach (var ai in Identifiers) { <span class="element-ai">(@ai.Ai)@ai.Value</span> }</p>
+        </div>
+    </div>
+    <div class="label-block">
+        <table class="ai-table">
+            <caption class="visually-hidden">Application identifiers in the element string</caption>
+            <thead>
+                <tr><th scope="col">AI</th><th scope="col">Data</th><th scope="col">Value</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var ai in Identifiers)
+                {
+                    <tr>
+                        <th scope="row" class="code">(@ai.Ai)</th>
+                        <td>@ai.Meaning</td>
+                        <td class="code">@ai.Value@if (ai.Note is not null) { <span class="ai-note"> = @ai.Note</span> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="label-block label-status">
+        <span class="label-caption">Status</span>
+        <StatusChip Text="@Serial.Status.ToString()" Tone="@StatusChip.ToneOf(Serial.Status)" />
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SerialNumberDto Serial { get; set; } = null!;
+
+    private IReadOnlyList<ApplicationIdentifier> Identifiers => Gs1ElementString.Parse(Serial.GS1Barcode);
+}

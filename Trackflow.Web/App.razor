@@ -1,0 +1,16 @@
+<Router AppAssembly="typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>Not found - Trackflow</PageTitle>
+        <LayoutView Layout="typeof(MainLayout)">
+            <div class="page">
+                <h1 tabindex="-1">Page not found</h1>
+                <p>There is no screen at this address.</p>
+                <p><a href="work-orders">Go to the work orders</a></p>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

@@ -37,6 +37,8 @@ public sealed class ConfiguredApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        // Outside Development the host does not read the manifest of the referenced Trackflow.Web project on its own; the panel is served from it
+        builder.UseStaticWebAssets();
         var settings = new Dictionary<string, string?>
         {
             ["Database:Provider"] = "Sqlite",

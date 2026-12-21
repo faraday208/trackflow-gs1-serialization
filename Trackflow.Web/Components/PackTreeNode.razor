@@ -1,0 +1,90 @@
+@* One row of the tree and, while it is open, the rows below it. *@
+@{
+    var expanded = Node.IsExpandable && Tree.Expanded.Contains(Node.Key);
+    var selected = Node.Selectable && Tree.SelectedKey == Node.Key;
+    var nameId = "tn-" + Node.Key.Replace(':', '-');
+}
+<li role="treeitem" @ref="_item" tabindex="@(EffectiveFocusKey == Node.Key ? 0 : -1)"
+    aria-level="@Node.Level"
+    aria-expanded="@(Node.IsExpandable ? (expanded ? "true" : "false") : null)"
+    aria-selected="@(Node.Selectable ? (selected ? "true" : "false") : null)"
+    aria-labelledby="@nameId"
+    class="@(Node.Kind == PackNodeKind.Serial ? "node node-leaf" : "node")"
+    @onfocus="() => Tree.Focused(Node)">
+    <div class="@(selected ? "row row-selected" : "row")" style="--level: @Node.Level" @onclick="OnRowClick">
+        @if (Node.IsExpandable)
+        {
+            <span class="twisty @(expanded ? "twisty-open" : null)" @onclick="() => Tree.Toggle(Node)" @onclick:stopPropagation="true"><Icon Name="chevron" Size="14" /></span>
+        }
+        else
+        {
+            <span class="twisty twisty-none"></span>
+        }
+        @if (Node.Kind is PackNodeKind.Pallet or PackNodeKind.Box)
+        {
+            <Icon Name="@(Node.Kind == PackNodeKind.Pallet ? "pallet" : "box")" />
+        }
+        <span id="@nameId" class="@(Node.Kind == PackNodeKind.Serial ? "row-name code" : "row-name")">@Node.Title</span>
+        <span class="row-meta">@Meta</span>
+        @if (Node.Serial is { } serial)
+        {
+            <StatusChip Text="@serial.Status.ToString()" Tone="@StatusChip.ToneOf(serial.Status)" />
+        }
+    </div>
+    @if (expanded)
+    {
+        <ul role="group">
+            @if (Node.Children.Count > Tree.VirtualizeThreshold)
+            {
+                <Virtualize Items="Node.Children" ItemSize="32" SpacerElement="li" Context="child">
+                    <PackTreeNode Node="child" Tree="Tree" EffectiveFocusKey="@EffectiveFocusKey" @key="child.Key" />
+                </Virtualize>
+            }
+            else
+            {
+                @foreach (var child in Node.Children)
+                {
+                    <PackTreeNode Node="child" Tree="Tree" EffectiveFocusKey="@EffectiveFocusKey" @key="child.Key" />
+                }
+            }
+        </ul>
+    }
+</li>
+
+@code {
+    private ElementReference _item;
+    private int _handledFocusToken;
+
+    [Parameter, EditorRequired] public PackNode Node { get; set; } = null!;
+    [Parameter, EditorRequired] public PackTreeContext Tree { get; set; } = null!;
+    [Parameter] public string? EffectiveFocusKey { get; set; }
+
+    private string Meta => Node.Kind switch
+    {
+        PackNodeKind.Group => $"{Node.Children.Count} {(Node.Children[0].Kind == PackNodeKind.Serial ? "serials" : "boxes")}",
+        PackNodeKind.Pallet => $"{Node.Children.Count} {(Node.Children.Count == 1 ? "box" : "boxes")}",
+        PackNodeKind.Box => $"{Node.Children.Count} units",
+        _ => ""
+    };
+
+    private Task OnRowClick()
+    {
+        Tree.Focused(Node);
+        if (Node.Selectable)
+            return Tree.Select(Node);
+        Tree.Toggle(Node);
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Tree.FocusToken == _handledFocusToken)
+            return;
+        _handledFocusToken = Tree.FocusToken;
+        if (Tree.FocusKey == Node.Key)
+        {
+            try { await _item.FocusAsync(); }
+            catch (JSException) { /* a virtualized row that is not in the DOM yet */ }
+        }
+    }
+}

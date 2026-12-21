@@ -6,4 +6,5 @@
   <Project Path="Trackflow.Infrastructure/Trackflow.Infrastructure.csproj" />
   <Project Path="Trackflow.Shared/Trackflow.Shared.csproj" />
   <Project Path="Trackflow.Tests/Trackflow.Tests.csproj" />
+  <Project Path="Trackflow.Web/Trackflow.Web.csproj" />
 </Solution>

@@ -199,6 +199,13 @@ using (var scope = app.Services.CreateScope())
 
 // Client address, demo reset gate and rate limits come first: a rejected request costs as little as possible
 app.UseTrackflowForwardedHeaders(proxyOptions);
+// The panel's own files (HTML shell, WebAssembly runtime, CSS) are served before the demo gate and the rate limiter: they
+// are cheap static answers, a page load fetches dozens of them (it would use up the per-address budget of the API
+// calls the panel makes next), and during a demo reset the panel must still load so that it can say what is going on.
+// Authentication and authorization come later in the pipeline and never see these requests.
+// Routing runs first so that the panel's shell is only served for an address that matches no endpoint of the API.
+app.UseRouting();
+app.UseTrackflowPanel();
 if (demoOptions.Enabled)
     app.UseMiddleware<DemoResetMiddleware>();
 app.UseTrackflowRateLimiting(rateLimitOptions);
@@ -222,9 +229,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
-
-// The landing page is the Swagger UI
-app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 
 // Health check endpoints: /health, /health/ready, /health/live
 app.MapTrackflowHealthChecks();

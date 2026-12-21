@@ -404,15 +404,15 @@ public class ResourceLimitTests
 public class LandingPageTests
 {
     [Fact]
-    public async Task Root_RedirectsToSwaggerUi_WithoutAKey()
+    public async Task Root_ServesThePanel_WithoutAKey()
     {
         using var factory = new ConfiguredApiFactory();
         var client = factory.CreateApiClient(withKey: false);
 
         var response = await client.GetAsync("/");
 
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/swagger", response.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
         var swagger = await client.GetAsync("/swagger/index.html");
         Assert.Equal(HttpStatusCode.OK, swagger.StatusCode);
     }

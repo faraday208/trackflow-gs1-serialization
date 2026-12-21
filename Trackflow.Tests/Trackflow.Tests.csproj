@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="bunit" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
@@ -27,6 +28,7 @@
     <ProjectReference Include="..\Trackflow.Application\Trackflow.Application.csproj" />
     <ProjectReference Include="..\Trackflow.Infrastructure\Trackflow.Infrastructure.csproj" />
     <ProjectReference Include="..\Trackflow.API\Trackflow.API.csproj" />
+    <ProjectReference Include="..\Trackflow.Web\Trackflow.Web.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,162 @@
+@* The pallet -> box -> serial hierarchy as a WAI-ARIA tree with a roving tabindex. Rows of a box are rendered only while it is open. *@
+@if (Model.Roots.Count == 0)
+{
+    <p class="tree-empty">This work order has no serial numbers.</p>
+}
+else
+{
+    <ul class="tree" role="tree" aria-label="Packing hierarchy" @onkeydown="OnKeyDown">
+        @foreach (var root in Model.Roots)
+        {
+            <PackTreeNode Node="root" Tree="_context" EffectiveFocusKey="@_effectiveFocus" @key="root.Key" />
+        }
+    </ul>
+}
+
+@code {
+    private PackTreeContext _context = null!;
+    private PackTreeModel? _initializedFor;
+    private Guid? _lastSelectedId;
+    private string? _effectiveFocus;
+
+    [Parameter, EditorRequired] public PackTreeModel Model { get; set; } = null!;
+    [Parameter] public Guid? SelectedId { get; set; }
+    [Parameter] public EventCallback<PackNode> OnSelect { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_initializedFor, Model))
+        {
+            _initializedFor = Model;
+            _lastSelectedId = null;
+            _context = new PackTreeContext
+            {
+                Expanded = InitiallyExpanded(Model),
+                Select = node => OnSelect.InvokeAsync(node),
+                Toggle = Toggle,
+                Focused = Focused
+            };
+            _context.FocusKey = Model.Roots.FirstOrDefault()?.Key;
+        }
+
+        var selected = SelectedId is { } id ? Model.FindById(id) : null;
+        _context.SelectedKey = selected?.Key;
+        if (SelectedId != _lastSelectedId)
+        {
+            _lastSelectedId = SelectedId;
+            if (selected != null)
+            {
+                for (var parent = selected.Parent; parent != null; parent = parent.Parent)
+                    _context.Expanded.Add(parent.Key);
+                _context.FocusKey = selected.Key;
+            }
+        }
+
+        _effectiveFocus = VisibleFocusKey();
+    }
+
+    /// <summary>Pallets and groups open; boxes closed. A big group of loose serials stays closed too.</summary>
+    private static HashSet<string> InitiallyExpanded(PackTreeModel model)
+    {
+        var open = new HashSet<string>();
+        foreach (var root in model.Roots)
+        {
+            if (root.Kind == PackNodeKind.Group && root.Children.Count > 30 && root.Children[0].Kind == PackNodeKind.Serial)
+                continue;
+            open.Add(root.Key);
+        }
+        return open;
+    }
+
+    private void Focused(PackNode node)
+    {
+        if (_context.FocusKey == node.Key)
+            return;
+        _context.FocusKey = node.Key;
+        _effectiveFocus = VisibleFocusKey();
+        StateHasChanged();
+    }
+
+    private void Toggle(PackNode node)
+    {
+        if (!node.IsExpandable)
+            return;
+        if (!_context.Expanded.Add(node.Key))
+            _context.Expanded.Remove(node.Key);
+        _effectiveFocus = VisibleFocusKey();
+        StateHasChanged();
+    }
+
+    private IEnumerable<PackNode> Visible()
+    {
+        IEnumerable<PackNode> Walk(PackNode node)
+        {
+            yield return node;
+            if (_context.Expanded.Contains(node.Key))
+                foreach (var child in node.Children)
+                    foreach (var item in Walk(child))
+                        yield return item;
+        }
+        return Model.Roots.SelectMany(Walk);
+    }
+
+    /// <summary>The focus row, or its nearest open ancestor when a collapse hid it (the tab stop must always exist).</summary>
+    private string? VisibleFocusKey()
+    {
+        var node = _context.FocusKey is { } key ? Model.FindByKey(key) : null;
+        while (node != null)
+        {
+            var hidden = false;
+            for (var p = node.Parent; p != null; p = p.Parent)
+                hidden |= !_context.Expanded.Contains(p.Key);
+            if (!hidden)
+                return node.Key;
+            node = node.Parent;
+        }
+        return Model.Roots.FirstOrDefault()?.Key;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        var visible = Visible().ToList();
+        var index = visible.FindIndex(n => n.Key == _effectiveFocus);
+        if (index < 0)
+            return;
+        var node = visible[index];
+
+        PackNode? target = null;
+        switch (e.Key)
+        {
+            case "ArrowDown": target = visible[Math.Min(index + 1, visible.Count - 1)]; break;
+            case "ArrowUp": target = visible[Math.Max(index - 1, 0)]; break;
+            case "Home": target = visible[0]; break;
+            case "End": target = visible[^1]; break;
+            case "ArrowRight":
+                if (node.IsExpandable && !_context.Expanded.Contains(node.Key))
+                    Toggle(node);
+                else if (node.IsExpandable)
+                    target = node.Children[0];
+                break;
+            case "ArrowLeft":
+                if (node.IsExpandable && _context.Expanded.Contains(node.Key))
+                    Toggle(node);
+                else
+                    target = node.Parent;
+                break;
+            case "Enter":
+            case " ":
+                if (node.Selectable)
+                    await OnSelect.InvokeAsync(node);
+                else
+                    Toggle(node);
+                break;
+        }
+
+        if (target != null)
+        {
+            _context.FocusKey = target.Key;
+            _context.FocusToken++;
+            _effectiveFocus = target.Key;
+        }
+    }
+}

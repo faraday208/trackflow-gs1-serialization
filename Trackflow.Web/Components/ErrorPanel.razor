@@ -1,0 +1,21 @@
+<div class="notice notice-error" role="alert">
+    <Icon Name="alert" Size="20" />
+    <div>
+        <h1 tabindex="-1">@Title</h1>
+        <p>@Message</p>
+        <div class="notice-actions">
+            @if (OnRetry.HasDelegate)
+            {
+                <button type="button" class="btn" @onclick="OnRetry">Retry</button>
+            }
+            @ChildContent
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+    [Parameter] public EventCallback OnRetry { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,15 @@
+@* Loading state shaped like the finished screen: identity row, step strip, tree and label. *@
+<div class="skeleton" role="status" aria-label="Loading work order">
+    <div class="sk-line sk-title"></div>
+    <div class="sk-row"><div class="sk-line"></div><div class="sk-line"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+    <div class="sk-strip"><div></div><div></div><div></div><div></div></div>
+    <div class="columns">
+        <div class="sk-tree">
+            @for (var i = 0; i < 9; i++)
+            {
+                <div class="sk-line" style="width: @(88 - (i % 3) * 14)%; margin-left: @((i % 3) * 1.25)rem"></div>
+            }
+        </div>
+        <div class="sk-label"><div class="sk-line"></div><div class="sk-block"></div><div class="sk-block sk-tall"></div></div>
+    </div>
+</div>

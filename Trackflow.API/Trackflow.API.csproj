@@ -4,6 +4,7 @@
     <ProjectReference Include="..\Trackflow.Application\Trackflow.Application.csproj" />
     <ProjectReference Include="..\Trackflow.Infrastructure\Trackflow.Infrastructure.csproj" />
     <ProjectReference Include="..\Trackflow.Shared\Trackflow.Shared.csproj" />
+    <ProjectReference Include="..\Trackflow.Web\Trackflow.Web.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -13,6 +14,7 @@
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
   </ItemGroup>
 

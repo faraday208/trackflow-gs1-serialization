@@ -1,0 +1,46 @@
+@* A GS1 logistic label drawn in HTML and CSS: sender, content, and the SSCC block with its barcode and human-readable digits. *@
+@{
+    var unit = Node.Unit!;
+    var isPallet = Node.Kind == PackNodeKind.Pallet;
+}
+<div class="label label-logistic">
+    <div class="label-block">
+        <dl class="label-fields">
+            <div><dt>From</dt><dd>@Detail.Customer.CompanyName</dd></div>
+            <div><dt>GLN</dt><dd class="code">@Detail.Customer.GLN</dd></div>
+        </dl>
+    </div>
+    <div class="label-block">
+        <dl class="label-fields">
+            <div><dt>Content</dt><dd>@Detail.Product.Name</dd></div>
+            <div><dt>GTIN</dt><dd class="code">@Detail.Product.GTIN</dd></div>
+            <div><dt>Contains</dt><dd>@Contents</dd></div>
+            <div><dt>Lot</dt><dd class="code">@Detail.LotNumber</dd></div>
+            <div><dt>Expiry</dt><dd class="code">@Detail.ExpiryDate.ToString("yyyy-MM-dd")</dd></div>
+        </dl>
+    </div>
+    <div class="label-block label-sscc">
+        <p class="label-caption">SSCC (@(isPallet ? "pallet" : "box"))</p>
+        <img class="sscc-barcode" src="@TrackflowApi.SsccBarcodeUrl(unit.Id)" alt="GS1-128 barcode of SSCC @unit.SSCC" />
+        <p class="sscc-line"><span class="sscc-ai code">(00)</span> <span class="sscc-digits code">@unit.SSCC</span></p>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PackNode Node { get; set; } = null!;
+    [Parameter, EditorRequired] public WorkOrderDetailDto Detail { get; set; } = null!;
+
+    private string Contents
+    {
+        get
+        {
+            if (Node.Kind == PackNodeKind.Box)
+                return Plural(Node.Unit!.ItemCount, "unit");
+            var boxes = Node.Children.Count;
+            var units = Node.Children.Sum(b => b.Unit?.ItemCount ?? 0);
+            return $"{Plural(boxes, "box", "boxes")}, {Plural(units, "unit")}";
+        }
+    }
+
+    private static string Plural(int n, string one, string? many = null) => $"{n} {(n == 1 ? one : many ?? one + "s")}";
+}

@@ -1,0 +1,15 @@
+.step {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    padding: var(--sp-2) var(--sp-4);
+    border-left: var(--rule-hair);
+}
+.step:first-child { border-left: 0; padding-left: 0; }
+.step-count { font-size: var(--fs-1); font-weight: 700; font-variant-numeric: tabular-nums; }
+.step-empty .step-count { color: var(--ink-soft); font-weight: 400; }
+
+@media (max-width: 30rem) {
+    .step:nth-child(odd) { border-left: 0; padding-left: 0; }
+}

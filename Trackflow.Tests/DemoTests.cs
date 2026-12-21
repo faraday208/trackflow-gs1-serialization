@@ -396,7 +396,7 @@ public class DemoApiTests : IClassFixture<DemoApiTests.DemoFactory>
         Assert.True(await gate.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None));
         try
         {
-            foreach (var path in new[] { "/api/customers", "/health/ready", "/swagger/v1/swagger.json", "/" })
+            foreach (var path in new[] { "/api/customers", "/health/ready", "/swagger/v1/swagger.json" })
             {
                 var response = await client.GetAsync(path);
                 await ApiTestHelpers.AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable);
@@ -408,6 +408,11 @@ public class DemoApiTests : IClassFixture<DemoApiTests.DemoFactory>
             Assert.Equal(HttpStatusCode.ServiceUnavailable, write.StatusCode);
 
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+
+            // The panel's own files sit in front of the gate: the page loads during a reset and its API calls then report the 503
+            var panel = await client.GetAsync("/");
+            Assert.Equal(HttpStatusCode.OK, panel.StatusCode);
+            Assert.Equal("text/html", panel.Content.Headers.ContentType?.MediaType);
         }
         finally
         {

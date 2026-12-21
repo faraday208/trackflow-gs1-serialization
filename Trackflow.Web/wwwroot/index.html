@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trackflow</title>
+    <meta name="description" content="Trackflow is a GS1 serialization and aggregation simulation: serial numbers, DataMatrix, boxes and pallets with SSCC labels. A demo project, not a production system." />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#14171a" />
+    <base href="/" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="Trackflow.Web.styles.css" />
+</head>
+
+<body>
+    <div id="app">
+        <div class="boot" role="status">
+            <div class="boot-bar"></div>
+            <p class="boot-text">Loading Trackflow</p>
+            <noscript><p class="boot-text">Trackflow needs JavaScript to run its WebAssembly panel. The API and its documentation at <a href="/swagger">/swagger</a> work without it.</p></noscript>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unexpected error occurred.
+        <a href="." class="reload">Reload</a>
+        <button type="button" class="dismiss" aria-label="Dismiss">Dismiss</button>
+    </div>
+
+    <script src="js/tree-keys.js"></script>
+    <script src="_framework/blazor.webassembly.js"></script>
+</body>
+
+</html>

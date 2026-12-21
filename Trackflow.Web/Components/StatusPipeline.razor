@@ -1,0 +1,30 @@
+@* The serials' lifecycle as it exists in the API: generated, printed, verified, aggregated; rejected only when there are any. *@
+<section aria-label="Serial numbers by status">
+    <ol class="steps">
+        @foreach (var status in Steps)
+        {
+            var count = Counts.For(status);
+            <li class="@(count == 0 ? "step step-empty" : "step")">
+                <StatusChip Text="@status.ToString()" Tone="@StatusChip.ToneOf(status)" />
+                <span class="step-count">@count<span class="visually-hidden"> serials @status.ToString().ToLowerInvariant()</span></span>
+            </li>
+        }
+    </ol>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public StatusCounts Counts { get; set; } = null!;
+
+    private IEnumerable<SerialNumberStatus> Steps
+    {
+        get
+        {
+            yield return SerialNumberStatus.Generated;
+            yield return SerialNumberStatus.Printed;
+            yield return SerialNumberStatus.Verified;
+            yield return SerialNumberStatus.Aggregated;
+            if (Counts.Rejected > 0)
+                yield return SerialNumberStatus.Rejected;
+        }
+    }
+}
