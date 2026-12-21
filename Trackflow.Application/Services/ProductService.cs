@@ -74,7 +74,7 @@ public class ProductService
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
             throw new ArgumentException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
-        var customer = await _context.Customers.FindAsync(dto.CustomerId);
+        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == dto.CustomerId);
         if (customer == null)
             throw new ArgumentException("Customer not found");
 
@@ -109,11 +109,11 @@ public class ProductService
         if (!_gs1Service.ValidateGTIN(dto.GTIN))
             throw new ArgumentException("GTIN is invalid: it must be 8 to 14 digits with a valid GS1 check digit");
 
-        var product = await _context.Products.FindAsync(id);
+        var product = await _context.Products.FirstOrDefaultAsync(e => e.Id == id);
         if (product == null)
             return null;
 
-        var customer = await _context.Customers.FindAsync(dto.CustomerId);
+        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == dto.CustomerId);
         if (customer == null)
             throw new ArgumentException("Customer not found");
 
@@ -139,11 +139,14 @@ public class ProductService
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var product = await _context.Products.FindAsync(id);
+        var product = await _context.Products.FirstOrDefaultAsync(e => e.Id == id);
         if (product == null)
             return false;
 
-        _context.Products.Remove(product);
+        if (await _context.WorkOrders.AnyAsync(w => w.ProductId == id))
+            throw new ArgumentException("Product has work orders and cannot be deleted");
+
+        product.MarkDeleted();
         await _context.SaveChangesAsync();
         return true;
     }

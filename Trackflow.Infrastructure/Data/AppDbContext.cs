@@ -22,6 +22,15 @@ public class AppDbContext : DbContext
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
+        // Soft delete: every entity hides its deleted rows. All entities carry the same filter, so required
+        // navigations (product -> customer, work order -> product, ...) never point at a filtered-out principal
+        // without the dependent being filtered as well.
+        modelBuilder.Entity<Customer>().HasQueryFilter(e => !e.IsDeleted);
+        modelBuilder.Entity<Product>().HasQueryFilter(e => !e.IsDeleted);
+        modelBuilder.Entity<WorkOrder>().HasQueryFilter(e => !e.IsDeleted);
+        modelBuilder.Entity<SerialNumber>().HasQueryFilter(e => !e.IsDeleted);
+        modelBuilder.Entity<PackingUnit>().HasQueryFilter(e => !e.IsDeleted);
+
         SeedData(modelBuilder);
     }
 

@@ -74,18 +74,21 @@ public class CustomerService
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var customer = await _context.Customers.FindAsync(id);
+        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == id);
         if (customer == null)
             return false;
 
-        _context.Customers.Remove(customer);
+        if (await _context.Products.AnyAsync(p => p.CustomerId == id))
+            throw new ArgumentException("Customer has products and cannot be deleted");
+
+        customer.MarkDeleted();
         await _context.SaveChangesAsync();
         return true;
     }
 
     public async Task<CustomerDto?> UpdateAsync(Guid id, UpdateCustomerDto dto)
     {
-        var customer = await _context.Customers.FindAsync(id);
+        var customer = await _context.Customers.FirstOrDefaultAsync(e => e.Id == id);
         if (customer == null)
             return null;
 

@@ -3,6 +3,20 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.3.0] - 2026-12-21
+
+### Changed
+- Deleting customers, products and work orders is now a soft delete: rows get `IsDeleted` and `DeletedAt` (UTC) and are hidden by global query filters instead of being removed. Deleting a work order also marks its serial numbers and packing units. Work order reset and re-aggregation mark the old packing units instead of removing them.
+- A customer that still has products, or a product that still has work orders, cannot be deleted; the API answers HTTP 400 (it used to fail on the foreign key and return HTTP 500).
+- Unique indexes on customer GLN and product GTIN apply to non-deleted rows only, so a deleted GLN or GTIN can be registered again. A serial range can be reused once the work order that held it is deleted.
+- SSCCs are never reissued: the next serial reference is taken from the highest SSCC including deleted packing units, and the SSCC index stays unfiltered.
+- Lookups by id no longer use `FindAsync`, which ignored the delete filter.
+
+### Added
+- Migration `AddSoftDelete` (adds the columns with default `0`, recreates the GLN and GTIN indexes; safe on an existing database).
+- Tests for every delete path (`SoftDeleteTests`).
+- Not added: an endpoint to list or restore deleted rows.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

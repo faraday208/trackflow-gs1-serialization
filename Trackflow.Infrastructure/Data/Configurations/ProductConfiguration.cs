@@ -21,7 +21,8 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasMaxLength(200);
 
         builder.HasIndex(p => p.GTIN)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("[IsDeleted] = 0");
 
         builder.HasOne(p => p.Customer)
             .WithMany(c => c.Products)

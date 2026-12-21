@@ -251,7 +251,7 @@ public class WorkOrderService
 
     public async Task<bool> UpdateStatusAsync(Guid id, WorkOrderStatus status)
     {
-        var workOrder = await _context.WorkOrders.FindAsync(id);
+        var workOrder = await _context.WorkOrders.FirstOrDefaultAsync(e => e.Id == id);
         if (workOrder == null)
             return false;
 
@@ -270,9 +270,11 @@ public class WorkOrderService
         if (workOrder == null)
             return false;
 
-        _context.SerialNumbers.RemoveRange(workOrder.SerialNumbers);
-        _context.PackingUnits.RemoveRange(workOrder.PackingUnits);
-        _context.WorkOrders.Remove(workOrder);
+        foreach (var serial in workOrder.SerialNumbers)
+            serial.MarkDeleted();
+        foreach (var unit in workOrder.PackingUnits)
+            unit.MarkDeleted();
+        workOrder.MarkDeleted();
         await _context.SaveChangesAsync();
         return true;
     }
@@ -295,7 +297,8 @@ public class WorkOrderService
         }
 
         // Delete all packing units
-        _context.PackingUnits.RemoveRange(workOrder.PackingUnits);
+        foreach (var unit in workOrder.PackingUnits)
+            unit.MarkDeleted();
 
         // Set the work order status to Created
         workOrder.Status = WorkOrderStatus.Created;

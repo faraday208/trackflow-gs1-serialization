@@ -16,6 +16,7 @@ public class PackingUnitConfiguration : IEntityTypeConfiguration<PackingUnit>
             .IsRequired()
             .HasMaxLength(18);
 
+        // Not filtered on purpose: an SSCC identifies a logistic unit and is never reissued, even after a soft delete
         builder.HasIndex(p => p.SSCC)
             .IsUnique();
 

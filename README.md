@@ -158,7 +158,7 @@ Nothing secret is stored in the repository. The API reads its connection string 
 
 - Printer, camera and PLC are simulations; line state is kept in memory and is lost on restart.
 - No authentication or authorization, and no multi-tenancy.
-- Deleting a record removes it from the database (no soft delete or audit trail).
+- Deleting is a soft delete: rows get `IsDeleted` / `DeletedAt` and disappear from the API, but stay in the database. There is no endpoint to list or restore them and no audit trail of who deleted what.
 - SSCC allocation is not safe under concurrent requests.
 - Migrations are applied automatically at startup, which suits a demo but not a production deployment.
 

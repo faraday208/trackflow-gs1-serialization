@@ -36,6 +36,9 @@ namespace Trackflow.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Description")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -45,13 +48,17 @@ namespace Trackflow.Infrastructure.Data.Migrations
                         .HasMaxLength(13)
                         .HasColumnType("nvarchar(13)");
 
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
                     b.HasIndex("GLN")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
 
                     b.ToTable("Customers", (string)null);
 
@@ -62,7 +69,8 @@ namespace Trackflow.Infrastructure.Data.Migrations
                             CompanyName = "Demo Company Ltd.",
                             CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Description = "Demo customer",
-                            GLN = "8690000000005"
+                            GLN = "8690000000005",
+                            IsDeleted = false
                         });
                 });
 
@@ -74,6 +82,12 @@ namespace Trackflow.Infrastructure.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
 
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uniqueidentifier");
@@ -116,10 +130,16 @@ namespace Trackflow.Infrastructure.Data.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("GTIN")
                         .IsRequired()
                         .HasMaxLength(14)
                         .HasColumnType("nvarchar(14)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -134,7 +154,8 @@ namespace Trackflow.Infrastructure.Data.Migrations
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("GTIN")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
 
                     b.ToTable("Products", (string)null);
 
@@ -145,6 +166,7 @@ namespace Trackflow.Infrastructure.Data.Migrations
                             CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             CustomerId = new Guid("11111111-1111-1111-1111-111111111111"),
                             GTIN = "08690000000012",
+                            IsDeleted = false,
                             Name = "Demo Product 1"
                         },
                         new
@@ -153,6 +175,7 @@ namespace Trackflow.Infrastructure.Data.Migrations
                             CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             CustomerId = new Guid("11111111-1111-1111-1111-111111111111"),
                             GTIN = "08690000000029",
+                            IsDeleted = false,
                             Name = "Demo Product 2"
                         });
                 });
@@ -166,10 +189,16 @@ namespace Trackflow.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("GS1Barcode")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
 
                     b.Property<Guid?>("PackingUnitId")
                         .HasColumnType("uniqueidentifier");
@@ -214,8 +243,14 @@ namespace Trackflow.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("ExpiryDate")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
 
                     b.Property<string>("LotNumber")
                         .IsRequired()
@@ -255,6 +290,7 @@ namespace Trackflow.Infrastructure.Data.Migrations
                             BoxCapacity = 10,
                             CreatedAt = new DateTime(2025, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             ExpiryDate = new DateTime(2026, 12, 31, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsDeleted = false,
                             LotNumber = "LOT001",
                             PalletCapacity = 10,
                             ProductId = new Guid("22222222-2222-2222-2222-222222222222"),

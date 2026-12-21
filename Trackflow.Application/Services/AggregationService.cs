@@ -52,7 +52,8 @@ public class AggregationService
             serial.PackingUnitId = null;
             serial.Status = SerialNumberStatus.Generated; // Revert from Aggregated to Generated (the workflow starts over)
         }
-        _context.PackingUnits.RemoveRange(workOrder.PackingUnits);
+        foreach (var unit in workOrder.PackingUnits)
+            unit.MarkDeleted();
         await _context.SaveChangesAsync();
 
         var ssccGenerator = new SSCCGenerator(companyPrefix, await NextSerialReferenceAsync(companyPrefix));
@@ -279,7 +280,9 @@ public class AggregationService
     private async Task<int> NextSerialReferenceAsync(string companyPrefix)
     {
         var ssccStart = "0" + companyPrefix; // extension digit "0" is what SSCCGenerator uses
+        // Soft-deleted packing units still count: an SSCC that was issued is never reissued
         var highest = await _context.PackingUnits
+            .IgnoreQueryFilters()
             .Where(p => p.SSCC.StartsWith(ssccStart))
             .MaxAsync(p => p.SSCC);
 

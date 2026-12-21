@@ -52,11 +52,18 @@ public class CustomersController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        var result = await _customerService.DeleteAsync(id);
-        if (!result)
-            return NotFound();
+        try
+        {
+            var result = await _customerService.DeleteAsync(id);
+            if (!result)
+                return NotFound();
 
-        return NoContent();
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
     }
 
     [HttpPut("{id:guid}")]
