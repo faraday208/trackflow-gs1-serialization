@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-22
+
+### Fixed
+- **Web panel: a release reaches visitors behind a shared cache at once.** The panel's files whose names carry no content hash (`index.html` for `/` and the client-side routes, `/js/panel.js`, `/js/tree-keys.js`, `/css/app.css`, `/Trackflow.Web.styles.css`, `/favicon.svg`) were sent with an `ETag` but no `Cache-Control`, so Cloudflare kept them and told browsers `max-age=14400`: for up to four hours after a release visitors got the previous script and stylesheet. They are now sent with `Cache-Control: no-cache` (caches must revalidate with the ETag, a `304` carries no body). The framework files under `/_framework` already were. API responses are unchanged.
+
 ## [2.1.1] - 2026-12-22
 
 ### Changed

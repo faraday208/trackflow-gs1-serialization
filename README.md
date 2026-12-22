@@ -27,7 +27,7 @@ Each point below is backed by code in this repository.
 - **Request cancellation.** A client that disconnects cancels the work down to the database call, and a cancelled write leaves nothing partial.
 - **EPCIS 2.0 export** of a work order (commissioning, inspection and packing events), checked against the EPCIS JSON schema by `scripts/epcis-validate.sh`.
 - **A Blazor WebAssembly panel** (`Trackflow.Web`), served by the API at `/`: work order hierarchy, DataMatrix and logistic labels drawn in the browser, trace by SSCC or serial number, products and customers. It reads without a key; on the demo a visitor can also sign in as the demo operator and run the workflow (see [Demo operator sign-in](#demo-operator-sign-in)), everything else stays locked.
-- **1,305 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
+- **1,311 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
 
 The work order list holds about six weeks of sample history: totals over all work orders, a status filter, a text filter over lot, product and customer, sortable columns, and the filter and sort kept in the address:
 

@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Net.Http.Headers;
+
 namespace Trackflow.API.Hosting;
 
 /// <summary>
@@ -19,7 +22,20 @@ public static class PanelHosting
                 context.Request.Path = "/index.html";
             await next();
         });
-        return app.UseStaticFiles();
+        return app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = RequireRevalidation });
+    }
+
+    /// <summary>
+    /// The panel's own files (HTML shell, <c>/js</c>, <c>/css</c>, the scoped stylesheet, the icon) carry no content hash in their
+    /// names, so a shared cache (Cloudflare) that is left to its defaults serves the previous release for hours. They are sent with
+    /// <c>no-cache</c>: a cache may keep them but must revalidate with the ETag (a 304 costs no body). A header that is already
+    /// set is left alone (the framework files are sent with <c>no-cache</c> by the framework itself).
+    /// </summary>
+    private static void RequireRevalidation(StaticFileResponseContext context)
+    {
+        var headers = context.Context.Response.Headers;
+        if (!headers.ContainsKey(HeaderNames.CacheControl))
+            headers.CacheControl = "no-cache";
     }
 
     /// <summary>

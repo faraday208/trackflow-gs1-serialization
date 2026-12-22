@@ -153,6 +153,44 @@ public class PanelTests
         Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync("/api/meta")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/work-orders")]
+    [InlineData("/js/panel.js")]
+    [InlineData("/css/app.css")]
+    [InlineData("/Trackflow.Web.styles.css")]
+    public async Task Files_without_a_content_hash_must_be_revalidated_and_a_conditional_request_answers_304(string path)
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-cache", response.Headers.CacheControl?.ToString());
+        var etag = response.Headers.ETag;
+        Assert.NotNull(etag);
+
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
+        conditional.Headers.IfNoneMatch.Add(etag);
+        var revalidated = await client.SendAsync(conditional);
+
+        Assert.Equal(HttpStatusCode.NotModified, revalidated.StatusCode);
+        Assert.Equal("no-cache", revalidated.Headers.CacheControl?.ToString());
+    }
+
+    [Fact]
+    public async Task An_api_response_gets_no_cache_header_from_the_panel_hosting()
+    {
+        using var factory = new ApiFactory(null);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/meta");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(response.Headers.CacheControl);
+    }
+
     private static async Task AssertShellAsync(HttpResponseMessage response)
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
