@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Demo sample data that looks like a few weeks of use.** The demo database now holds three invented manufacturers (company prefixes `0614141`, `9501101` and `9521234`: the GS1 example prefix and two prefixes in the ranges GS1 reserves for GS1 Global Office), 14 products and 41 work orders over the last five weeks with 6,752 serial numbers: mostly finished and aggregated, some on the line (printed, verified, partly packed, with rejected units), three not started, one cancelled, and the small finished work order the panel opens with. The data is deterministic (fixed seed and plan; only timestamps move, counted back from the reset). It is written directly in batches (a reset takes well under a second on a development machine), keeps the invariants of the services (unique serial per GTIN, unique SSCCs, SSCC counters above the seeded references, capacities, only verified units aggregated) and is checked by `DemoSeedDataTests`, which also runs the race-check integrity queries over it and aggregates new work orders on top. The model seed's own sample rows (`Demo Company Ltd.`, `LOT001`) are soft deleted in demo mode so they do not sit among it.
+- **`GET /api/stats`** (open, like every GET): work orders by status, serial numbers, how many are in a box, how many are rejected, boxes and pallets, counted in three grouped queries.
+- **Web panel: work order list.** An overview strip with the totals (from `/api/stats`), a status filter, a text filter over lot, product, GTIN and customer, sortable columns (lot, product, customer, quantity, status, created, expiry), a Created column with date and time in UTC, a count line ("41 work orders, 6 in progress") and an empty-result state. Filter and sort live in the query string (`?status=InProgress&q=ibu&sort=quantity&dir=desc`). The record of a product that has many work orders lists the newest eight and offers the rest.
+
+### Changed
+- **Demo limits of the compose file raised** so the sample data fits under them: `LIMIT_MAX_LIVE_WORK_ORDERS` 30 to 60 and `LIMIT_MAX_STORED_SERIALS` 5000 to 10000 (the code and the other limits are unchanged; with the old values nobody could create a work order on the demo until a seeded one was deleted).
+- A row that arrives with `CreatedAt` already set keeps it; only a default value is replaced with the current time (the demo seed writes history in the past; nothing else sets it).
+- The demo seed's `DemoSeeder` takes the clock (`TimeProvider`) so the history is relative to the reset; the lots of the featured work orders follow the manufacturer's numbering scheme instead of `DEMO-LOT-1` and `DEMO-LOT-2`.
+
 ## [2.0.0] - 2026-12-22
 
 ### Upgrading from 1.6

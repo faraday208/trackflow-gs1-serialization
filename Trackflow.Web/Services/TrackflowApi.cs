@@ -19,6 +19,10 @@ public sealed class TrackflowApi
 
     public TrackflowApi(HttpClient http) => _http = http;
 
+    /// <summary>Totals over every work order (serial numbers, boxes, pallets, rejected), for the overview above the list.</summary>
+    public Task<StatsDto> GetStatsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<StatsDto>("api/stats", cancellationToken);
+
     public Task<List<WorkOrderDto>> GetWorkOrdersAsync(CancellationToken cancellationToken = default) =>
         GetAsync<List<WorkOrderDto>>("api/workorders", cancellationToken);
 

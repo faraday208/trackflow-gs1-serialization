@@ -35,8 +35,8 @@ services:
       - RateLimit__WindowSeconds=${RATE_LIMIT_WINDOW_SECONDS:-60}
       # Resource caps
       - Limits__MaxWorkOrderQuantity=${LIMIT_MAX_QUANTITY:-200}
-      - Limits__MaxLiveWorkOrders=${LIMIT_MAX_LIVE_WORK_ORDERS:-30}
-      - Limits__MaxStoredSerialNumbers=${LIMIT_MAX_STORED_SERIALS:-5000}
+      - Limits__MaxLiveWorkOrders=${LIMIT_MAX_LIVE_WORK_ORDERS:-60}
+      - Limits__MaxStoredSerialNumbers=${LIMIT_MAX_STORED_SERIALS:-10000}
       - Limits__MaxRequestBodyBytes=${LIMIT_MAX_BODY_BYTES:-65536}
       # Keep the .NET runtime small: no background GC thread, no JIT profiling overhead
       - DOTNET_gcConcurrent=0

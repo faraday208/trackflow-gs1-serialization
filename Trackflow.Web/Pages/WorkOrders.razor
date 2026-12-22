@@ -1,5 +1,6 @@
 @page "/work-orders"
 @inject TrackflowApi Api
+@inject NavigationManager Navigation
 
 <PageTitle>Work orders - Trackflow</PageTitle>
 
@@ -19,42 +20,106 @@
     }
     else
     {
-        <div class="table-wrap">
-            <table class="data-table">
-                <caption class="visually-hidden">Work orders</caption>
-                <thead>
-                    <tr>
-                        <th scope="col">Lot</th>
-                        <th scope="col">Product</th>
-                        <th scope="col" class="num">Quantity</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Expiry</th>
-                        <th scope="col"><span class="visually-hidden">Details</span></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var order in _orders)
+        if (_stats is not null)
+        {
+            <StatsStrip Stats="_stats" />
+        }
+
+        <form class="list-filters" role="search" aria-label="Filter work orders" @onsubmit:preventDefault>
+            <div class="field">
+                <label for="filter-status">Status</label>
+                <select id="filter-status" class="filter-control" value="@(_query.Status?.ToString() ?? "")" @onchange="StatusChanged">
+                    <option value="">All statuses</option>
+                    @foreach (var status in Statuses)
                     {
-                        <tr>
-                            <th scope="row" class="code"><a href="work-orders/@order.Id">@order.LotNumber</a></th>
-                            <td>@order.ProductName</td>
-                            <td class="num">@order.Quantity</td>
-                            <td><StatusChip Text="@StatusChip.NameOf(order.Status)" Tone="@StatusChip.ToneOf(order.Status)" /></td>
-                            <td class="code">@order.ExpiryDate.ToString("yyyy-MM-dd")</td>
-                            <td><a href="work-orders/@order.Id">Open<span class="visually-hidden"> work order @order.LotNumber</span></a></td>
-                        </tr>
+                        <option value="@status">@StatusChip.NameOf(status)</option>
                     }
-                </tbody>
-            </table>
-        </div>
+                </select>
+            </div>
+            <div class="field field-grow">
+                <label for="filter-text">Lot, product or customer</label>
+                <input id="filter-text" type="search" class="filter-control" autocomplete="off" value="@_query.Text" @oninput="TextChanged" />
+            </div>
+            @if (_query.IsFiltered)
+            {
+                <button type="button" class="link" @onclick="ClearFilters">Clear filters</button>
+            }
+        </form>
+
+        <p class="list-count" role="status">@WorkOrderListQuery.CountLine(_shown.Count, _orders.Count, _shown.Count(o => o.Status == WorkOrderStatus.InProgress))</p>
+
+        @if (_shown.Count == 0)
+        {
+            <p class="list-empty">No work order matches these filters. <button type="button" class="link" @onclick="ClearFilters">Show all work orders</button></p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <caption class="visually-hidden">Work orders</caption>
+                    <thead>
+                        <tr>
+                            <SortHeader Sort="_sort" Column="lot" Label="Lot" OnChanged="SortChanged" />
+                            <SortHeader Sort="_sort" Column="product" Label="Product" OnChanged="SortChanged" />
+                            @if (_customerOf is not null)
+                            {
+                                <SortHeader Sort="_sort" Column="customer" Label="Customer" Class="hide-narrow" OnChanged="SortChanged" />
+                            }
+                            <SortHeader Sort="_sort" Column="quantity" Label="Quantity" Class="num hide-narrow" OnChanged="SortChanged" />
+                            <SortHeader Sort="_sort" Column="status" Label="Status" OnChanged="SortChanged" />
+                            <SortHeader Sort="_sort" Column="created" Label="Created (UTC)" Class="hide-narrow" OnChanged="SortChanged" />
+                            <SortHeader Sort="_sort" Column="expiry" Label="Expiry" Class="hide-narrow" OnChanged="SortChanged" />
+                            <th scope="col" class="hide-narrow"><span class="visually-hidden">Details</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var order in _shown)
+                        {
+                            <tr>
+                                <th scope="row" class="code"><a href="work-orders/@order.Id">@order.LotNumber</a></th>
+                                <td>@order.ProductName</td>
+                                @if (_customerOf is not null)
+                                {
+                                    <td class="hide-narrow">@CustomerOf(order)</td>
+                                }
+                                <td class="num hide-narrow">@order.Quantity</td>
+                                <td><StatusChip Text="@StatusChip.NameOf(order.Status)" Tone="@StatusChip.ToneOf(order.Status)" /></td>
+                                <td class="code hide-narrow">@order.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd")&nbsp;@order.CreatedAt.UtcDateTime.ToString("HH:mm")</td>
+                                <td class="code hide-narrow">@order.ExpiryDate.ToString("yyyy-MM-dd")</td>
+                                <td class="hide-narrow"><a href="work-orders/@order.Id">Open<span class="visually-hidden"> work order @order.LotNumber</span></a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
     }
 </div>
 
 @code {
+    private static readonly WorkOrderStatus[] Statuses = [WorkOrderStatus.Created, WorkOrderStatus.InProgress, WorkOrderStatus.Completed, WorkOrderStatus.Cancelled];
+
     private List<WorkOrderDto>? _orders;
+    private StatsDto? _stats;
+    private Dictionary<Guid, string>? _customerOf;
     private LoadFailure? _failure;
+    private WorkOrderListQuery _query = new();
+    private SortState _sort = new(WorkOrderListQuery.DefaultColumn, descending: true);
+    private IReadOnlyList<WorkOrderDto> _shown = [];
+
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusText { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? Text { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] public string? SortText { get; set; }
+    [SupplyParameterFromQuery(Name = "dir")] public string? DirText { get; set; }
 
     protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override void OnParametersSet()
+    {
+        _query = WorkOrderListQuery.From(StatusText, Text, SortText, DirText);
+        _sort = new SortState(_query.Column, _query.Descending);
+        Refresh();
+    }
 
     private async Task LoadAsync()
     {
@@ -62,11 +127,63 @@
         _orders = null;
         try
         {
+            // The overview and the customer names are extras: the list itself does not wait for them to be right, and goes without them when they fail
+            var stats = Api.GetStatsAsync();
+            var products = Api.GetProductsAsync();
             _orders = await Api.GetWorkOrdersAsync();
+            _stats = await Quietly(stats);
+            var loaded = await Quietly(products);
+            _customerOf = loaded?.ToDictionary(p => p.Id, p => p.CustomerName);
+            Refresh();
         }
         catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
         {
             _failure = LoadFailure.From(e);
         }
     }
+
+    private static async Task<T?> Quietly<T>(Task<T> task) where T : class
+    {
+        try
+        {
+            return await task;
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            return null;
+        }
+    }
+
+    private string? CustomerOf(WorkOrderDto order) => _customerOf is not null && _customerOf.TryGetValue(order.ProductId, out var name) ? name : null;
+
+    private IReadOnlyDictionary<string, Func<WorkOrderDto, IComparable>> Keys => new Dictionary<string, Func<WorkOrderDto, IComparable>>
+    {
+        ["lot"] = o => o.LotNumber,
+        ["product"] = o => o.ProductName,
+        ["customer"] = o => CustomerOf(o) ?? "",
+        ["quantity"] = o => o.Quantity,
+        ["status"] = o => (int)o.Status,
+        ["created"] = o => o.CreatedAt,
+        ["expiry"] = o => o.ExpiryDate
+    };
+
+    private void Refresh()
+    {
+        if (_orders is null)
+            return;
+        _shown = _sort.Apply(_query.Filter(_orders, CustomerOf), Keys);
+    }
+
+    /// <summary>Puts the state in the address (replacing the entry, so typing does not fill the history); the parameters then flow back in.</summary>
+    private void Go(WorkOrderListQuery query) =>
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(query.ToParameters()), replace: true);
+
+    private void StatusChanged(ChangeEventArgs e) =>
+        Go(_query with { Status = Enum.TryParse<WorkOrderStatus>(e.Value?.ToString(), out var status) ? status : null });
+
+    private void TextChanged(ChangeEventArgs e) => Go(_query with { Text = e.Value?.ToString() ?? "" });
+
+    private void SortChanged() => Go(_query with { Column = _sort.Column, Descending = _sort.Descending });
+
+    private void ClearFilters() => Go(_query with { Status = null, Text = "" });
 }

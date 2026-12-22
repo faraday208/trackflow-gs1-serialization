@@ -2,7 +2,7 @@
 
 A GS1 serialization and aggregation **simulation** built with .NET 10. It is a demo project: the printer, camera and PLC are software, and it is not a certified or production GS1 implementation.
 
-**Live demo: https://trackflow.ahmetfarukalacam.com** (sample data of a fictional company, reset every night; reading needs no key)
+**Live demo: https://trackflow.ahmetfarukalacam.com** (fictional sample data, reset every night; reading needs no key)
 
 ![The web panel: a completed work order with its pallet, box and serial hierarchy and the SSCC label of pallet 1](docs/panel-work-order.png)
 
@@ -17,7 +17,11 @@ Each point below is backed by code in this repository.
 - **Request cancellation.** A client that disconnects cancels the work down to the database call, and a cancelled write leaves nothing partial.
 - **EPCIS 2.0 export** of a work order (commissioning, inspection and packing events), checked against the EPCIS JSON schema by `scripts/epcis-validate.sh`.
 - **A Blazor WebAssembly panel** (`Trackflow.Web`), served by the API at `/`: work order hierarchy, DataMatrix and logistic labels drawn in the browser, trace by SSCC or serial number, products and customers. It reads only; write actions are shown locked.
-- **995 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
+- **1,031 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
+
+The work order list holds about six weeks of sample history: totals over all work orders, a status filter, a text filter over lot, product and customer, sortable columns, and the filter and sort kept in the address:
+
+![The work order list: totals, filters and 41 work orders in different states](docs/panel-work-orders.png)
 
 A serial number selected in the panel, with its DataMatrix symbol and element string:
 
@@ -249,9 +253,9 @@ A public instance of the demo runs at https://trackflow.ahmetfarukalacam.com. Th
 It is the same code as the default stack, with a few switches (the sections below are the details):
 
 - **Database:** SQLite instead of SQL Server, because SQL Server does not run on the small ARM64 server that hosts it.
-- **Sample data:** one fictional customer (`Example Pharma Ltd. (fictional demo company)`), one product, one work order that has been printed, verified and aggregated (so labels, the DataMatrix symbol and the EPCIS export have something to show) and one fresh work order to run yourself. The GLN and GTIN are valid GS1 numbers built with the project's own check digit code on the company prefix `0614141`, the example prefix of the GS1 General Specifications.
+- **Sample data:** three invented manufacturers, 14 products (generic substance names, no brands) and 41 work orders spread over the last five weeks, 6,752 serial numbers in all. Most are finished and aggregated (some with units that stayed rejected); a few are on the line (printed and not yet verified, verified and not yet packed, partly packed with loose boxes, with rejected units waiting), three are not started and one is cancelled. One small finished work order (25 units, 3 boxes, 2 pallets) and a fresh one next to it are what the panel opens with. Everything is fictional and written deterministically: the same data after every reset, only the dates move (they are counted back from the moment of the reset). The GLNs, GTINs and SSCCs are valid GS1 numbers built with the project's own check digit code, on company prefixes that are not issued to ordinary companies: `0614141` (the example prefix of the GS1 General Specifications) and `9501101` and `9521234` (in the 950 and 952 ranges that GS1 reserves for GS1 Global Office). That these are unassigned was not checked against a GS1 registry. The rows are written in batches, not through the simulated printer and camera, and `DemoSeedDataTests` holds them to the rules of the services (unique serial per GTIN, unique SSCCs with the counters standing above them, capacities, status consistency) and runs the real aggregation on top.
 - **Daily reset:** at 03:00 UTC the database is recreated and the sample data is created again. Everything visitors added is gone, and so are the ids of the sample data. The new database is built beside the old one and swapped in with one rename, so a failed reset leaves the old data in place. While it is swapped in (well under a second, plus the time running requests need to finish) requests get `503` with `Retry-After`, never a `500`. The simulated line state (PLC start and stop) is held in memory and is not part of the database.
-- **Limits** (the values of `docker-compose.demo.yml`; all configurable): 300 requests and 30 write requests (everything except GET, HEAD, OPTIONS) per client address and minute, answered with `429` (`application/problem+json`, `Retry-After`); health endpoints are exempt. A work order has at most 200 units, at most 30 work orders exist at a time, at most 5,000 serial numbers are stored (deleted ones count: they stay in the database), a request body is at most 64 KB (`413` above that). A limit hit by a work order request answers `409` with the reason.
+- **Limits** (the values of `docker-compose.demo.yml`; all configurable): 300 requests and 30 write requests (everything except GET, HEAD, OPTIONS) per client address and minute, answered with `429` (`application/problem+json`, `Retry-After`); health endpoints are exempt. A work order has at most 200 units, at most 60 work orders exist at a time (the sample data uses 41), at most 10,000 serial numbers are stored (deleted ones count: they stay in the database; the sample data uses about 6,750), a request body is at most 64 KB (`413` above that). A limit hit by a work order request answers `409` with the reason.
 
 ### Running the demo stack
 
@@ -273,8 +277,8 @@ One `api` container, the SQLite file on the named volume `demodata` (`/data/trac
 | `RATE_LIMIT_ENABLED` | `true` | per-client-address rate limits |
 | `RATE_LIMIT_PERMITS` / `RATE_LIMIT_WRITES` / `RATE_LIMIT_WINDOW_SECONDS` | `300` / `30` / `60` | requests, write requests and window |
 | `LIMIT_MAX_QUANTITY` | `200` | largest work order quantity (the built-in maximum of 10,000 always applies) |
-| `LIMIT_MAX_LIVE_WORK_ORDERS` | `30` | largest number of work orders that are not deleted |
-| `LIMIT_MAX_STORED_SERIALS` | `5000` | largest number of stored serial numbers, deleted ones included |
+| `LIMIT_MAX_LIVE_WORK_ORDERS` | `60` | largest number of work orders that are not deleted |
+| `LIMIT_MAX_STORED_SERIALS` | `10000` | largest number of stored serial numbers, deleted ones included |
 | `LIMIT_MAX_BODY_BYTES` | `65536` | largest request body |
 | `DEMO_MEMORY_LIMIT` | `512m` | container memory limit |
 

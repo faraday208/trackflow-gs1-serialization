@@ -1,0 +1,21 @@
+@using System.Globalization
+@* Totals over every work order: ruled like the step strip, numbers from /api/stats. *@
+<section aria-label="Totals">
+    <dl class="totals">
+        <div><dt>Serial numbers</dt><dd>@Format(Stats.SerialNumbers)</dd></div>
+        <div><dt>In boxes</dt><dd>@Format(Stats.Aggregated)</dd></div>
+        <div><dt>Boxes</dt><dd>@Format(Stats.Boxes)</dd></div>
+        <div><dt>Pallets</dt><dd>@Format(Stats.Pallets)</dd></div>
+        <div class="@(Stats.Rejected == 0 ? "totals-none" : null)"><dt>Rejected</dt><dd>@Format(Stats.Rejected)@if (Share is { } share) { <span class="totals-share"> (@share)</span> }</dd></div>
+    </dl>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public StatsDto Stats { get; set; } = null!;
+
+    private string? Share => Stats.Rejected == 0 || Stats.SerialNumbers == 0
+        ? null
+        : (Stats.Rejected * 100.0 / Stats.SerialNumbers).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+
+    private static string Format(int value) => value.ToString("N0", CultureInfo.InvariantCulture);
+}

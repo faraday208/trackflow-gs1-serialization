@@ -280,10 +280,11 @@ button.link:hover { text-decoration-thickness: 2px; }
 .lede { margin: var(--sp-2) 0 var(--sp-4); color: var(--ink-soft); }
 .field label { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-xs); font-weight: 700; }
 .field-row { display: flex; gap: var(--sp-2); max-width: 44rem; }
-.trace-input {
+.trace-input, .filter-control {
     flex: 1 1 auto; min-width: 0; min-height: 2.5rem; padding: var(--sp-1) var(--sp-3);
     background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: var(--radius); font-size: var(--fs-0);
 }
+.filter-control { font-family: inherit; }
 .trace-input[aria-invalid="true"] { border-color: var(--st-rejected); }
 .field-hint { margin: var(--sp-1) 0 0; max-width: 44rem; font-size: var(--fs-xs); color: var(--ink-soft); }
 .field-error { display: flex; gap: var(--sp-2); align-items: flex-start; margin: var(--sp-2) 0 0; max-width: 44rem; color: var(--st-rejected); font-weight: 600; }
@@ -328,6 +329,17 @@ button.link:hover { text-decoration-thickness: 2px; }
 .forms-list > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: var(--rule-hair); }
 .forms-list dt { font-weight: 600; }
 
+/* Work order list: filters, the count line and the empty result */
+.list-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3) var(--sp-4); margin-top: var(--sp-4); }
+.list-filters .field { min-width: 0; }
+.list-filters .field-grow { flex: 1 1 16rem; max-width: 30rem; }
+.list-filters .filter-control { width: 100%; }
+.list-filters select.filter-control { min-width: 11rem; }
+.list-filters button.link { align-self: center; padding-top: var(--sp-4); }
+.list-count { margin: var(--sp-3) 0 0; max-width: none; font-size: var(--fs-xs); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.list-empty { margin-top: var(--sp-4); }
+.list-count + .table-wrap { margin-top: var(--sp-2); }
+
 /* Products and customers: the list with the selected record beside it */
 .columns-list { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 .columns-list .table-wrap { margin-top: 0; }
@@ -353,6 +365,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 .record-empty { color: var(--ink-soft); }
 .record .note { margin-top: 0; }
 .record .table-wrap { margin-top: 0; }
+.record-more { margin: var(--sp-2) 0 0; max-width: none; font-size: var(--fs-xs); color: var(--ink-soft); }
 
 @media (max-width: 56.25rem) {
     .columns { grid-template-columns: minmax(0, 1fr); }

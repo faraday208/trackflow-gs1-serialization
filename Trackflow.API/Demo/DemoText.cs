@@ -10,6 +10,7 @@ internal static class DemoText
         "Requests are rate limited per client address.\n\n" +
         "Reading (GET) needs no key. To create, change or delete data click **Authorize** and enter the demo API key, " +
         "which is published in the README of the project repository on purpose. " +
-        "Sample data is already loaded: a customer, a product, a work order that went through print, verify and " +
-        "aggregation (try its DataMatrix, ZPL labels and `GET /api/workorders/{id}/epcis`), and a fresh work order to run yourself.";
+        "Sample data is already loaded: three invented manufacturers with their products and about 40 work orders from the " +
+        "last weeks (finished, on the line, not started). Open a finished one and try its DataMatrix, ZPL labels and " +
+        "`GET /api/workorders/{id}/epcis`, or run a fresh work order yourself.";
 }

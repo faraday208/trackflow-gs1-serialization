@@ -39,7 +39,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var order in WorkOrders)
+                    @foreach (var order in Visible)
                     {
                         <tr>
                             <th scope="row" class="code"><a href="work-orders/@order.Id">@order.LotNumber</a></th>
@@ -51,11 +51,31 @@
                 </tbody>
             </table>
         </div>
+        @if (WorkOrders.Count > Limit)
+        {
+            <p class="record-more">
+                @if (_showAll)
+                {
+                    <span>Showing all @WorkOrders.Count work orders, newest first. </span><button type="button" class="link" @onclick="() => _showAll = false">Show fewer</button>
+                }
+                else
+                {
+                    <span>Showing the newest @Limit of @WorkOrders.Count work orders. </span><button type="button" class="link" @onclick="() => _showAll = true">Show all @WorkOrders.Count</button>
+                }
+            </p>
+        }
     }
 </section>
 
 @code {
     private static readonly string[] Actions = ["Edit", "Delete"];
+
+    /// <summary>A product that has been made many times lists this many work orders until the visitor asks for all of them.</summary>
+    public const int Limit = 8;
+
+    private bool _showAll;
+
+    private IEnumerable<WorkOrderDto> Visible => _showAll ? WorkOrders! : WorkOrders!.Take(Limit);
 
     [Parameter, EditorRequired] public ProductDto Product { get; set; } = null!;
     /// <summary>The product's customer; null while it loads or when it could not be loaded (the name from the product stays).</summary>

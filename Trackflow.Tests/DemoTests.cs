@@ -275,19 +275,21 @@ public class DemoResetServiceTests
 public class DemoSeederTests
 {
     [Fact]
-    public void Identifiers_AreValidGs1Numbers_OnTheGs1ExamplePrefix()
+    public void Identifiers_AreValidGs1Numbers_OnExampleOrReservedPrefixes()
     {
         var gs1 = new GS1Service();
-        Assert.True(gs1.ValidateGLN(DemoSeeder.Gln));
+        Assert.Equal(3, DemoSeeder.Glns.Count);
+        Assert.All(DemoSeeder.Glns, gln => Assert.True(gs1.ValidateGLN(gln)));
+        Assert.Equal(["0614141", "9501101", "9521234"], DemoSeeder.Glns.Select(g => g[..7]));
         Assert.True(gs1.ValidateGTIN(DemoSeeder.Gtin));
         Assert.StartsWith("0614141", DemoSeeder.Gln);
         Assert.Equal(14, DemoSeeder.Gtin.Length);
-        Assert.Contains("fictional", DemoSeeder.CustomerName);
-        Assert.Contains("fictional", DemoSeeder.ProductName);
+        Assert.Equal("Norlavia Pharma Ltd.", DemoSeeder.CustomerName);
+        Assert.Equal("Paracetamol 500 mg, 20 tablets", DemoSeeder.ProductName);
     }
 
     [Fact]
-    public async Task SeedIfEmpty_BuildsTheSampleThroughTheServices_AndOnlyOnce()
+    public async Task SeedIfEmpty_OnlySeedsOnce_AndRetiresTheModelSeedRows()
     {
         using var db = new TestDb();
         Assert.True(await DemoSeeder.IsEmptyAsync(db.Context)); // the model seed does not count
@@ -297,14 +299,26 @@ public class DemoSeederTests
         Assert.False(await DemoSeeder.IsEmptyAsync(db.Context));
         Assert.False(await seeder.SeedIfEmptyAsync(db.Context));
 
-        var customer = await db.Context.Customers.SingleAsync(c => c.GLN == DemoSeeder.Gln);
-        var product = await db.Context.Products.SingleAsync(p => p.GTIN == DemoSeeder.Gtin);
-        Assert.Equal(customer.Id, product.CustomerId);
+        // Only the demo data is visible; the model seed's company, products and work order are soft deleted
+        Assert.Equal(DemoSeeder.Glns.OrderBy(g => g), (await db.Context.Customers.ToListAsync()).Select(c => c.GLN).OrderBy(g => g));
+        Assert.DoesNotContain(await db.Context.Products.ToListAsync(), p => p.Name.StartsWith("Demo Product"));
+        Assert.DoesNotContain(await db.Context.WorkOrders.ToListAsync(), w => w.LotNumber == "LOT001");
+        Assert.Equal(1, await db.Context.WorkOrders.IgnoreQueryFilters().CountAsync(w => w.LotNumber == "LOT001" && w.IsDeleted));
+    }
 
+    [Fact]
+    public async Task Featured_IsASmallTidyCompletedOrder_AndFreshIsNotStarted()
+    {
+        using var db = new TestDb();
+        await new DemoSeeder().SeedIfEmptyAsync(db.Context);
+
+        var product = await db.Context.Products.SingleAsync(p => p.GTIN == DemoSeeder.Gtin);
+        Assert.Equal(DemoSeeder.ProductName, product.Name);
         var workOrders = await db.Context.WorkOrders.Where(w => w.ProductId == product.Id).OrderBy(w => w.SerialStart).ToListAsync();
         Assert.Equal(2, workOrders.Count);
 
         var packed = workOrders[0];
+        Assert.Equal(DemoSeeder.PackedLot, packed.LotNumber);
         Assert.Equal(WorkOrderStatus.Completed, packed.Status);
         Assert.Equal(DemoSeeder.PackedQuantity, packed.Quantity);
         var detail = await db.WorkOrders.GetDetailAsync(packed.Id);
@@ -316,11 +330,17 @@ public class DemoSeederTests
             u => Assert.Matches("^[0-9]{18}$", u.SSCC));
 
         var fresh = workOrders[1];
+        Assert.Equal(DemoSeeder.FreshLot, fresh.LotNumber);
         Assert.Equal(WorkOrderStatus.Created, fresh.Status);
         var freshDetail = await db.WorkOrders.GetDetailAsync(fresh.Id);
         Assert.Equal(DemoSeeder.FreshQuantity, freshDetail!.SerialNumbers.Count);
         Assert.All(freshDetail.SerialNumbers, s => Assert.Equal(SerialNumberStatus.Generated, s.Status));
         Assert.True(freshDetail.ExpiryDate > DateOnly.FromDateTime(DateTime.UtcNow));
+
+        // The featured order is the newest completed one, which is what the panel's landing page picks
+        var newestCompleted = await db.Context.WorkOrders.Where(w => w.Status == WorkOrderStatus.Completed)
+            .OrderByDescending(w => w.CreatedAt).FirstAsync();
+        Assert.Equal(packed.Id, newestCompleted.Id);
     }
 
     [Fact]
@@ -442,16 +462,18 @@ public class DemoResetTests
         var client = factory.CreateApiClient();
         var visitor = await ApiTestHelpers.CreateCustomerAsync(client, "visitor");
         await ApiTestHelpers.CreateProductAsync(client, visitor.Id);
-        var before = (await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders"))!.Single(w => w.LotNumber == DemoSeeder.PackedLot);
+        var listBefore = (await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders"))!;
+        var workOrdersBefore = listBefore.Count;
+        var before = listBefore.Single(w => w.LotNumber == DemoSeeder.PackedLot);
 
         await factory.Services.GetRequiredService<IDemoReset>().ResetAsync(CancellationToken.None);
 
         var customers = (await client.GetJsonAsync<List<CustomerDto>>("/api/customers"))!;
         Assert.DoesNotContain(customers, c => c.Id == visitor.Id);
         Assert.Contains(customers, c => c.GLN == DemoSeeder.Gln);
-        Assert.Equal(2, customers.Count); // the model seed customer and the demo customer
+        Assert.Equal(DemoSeeder.Glns.Count, customers.Count); // the demo manufacturers only: the model seed customer is retired
         var workOrders = (await client.GetJsonAsync<List<WorkOrderDto>>("/api/workorders"))!;
-        Assert.Equal(3, workOrders.Count);
+        Assert.Equal(workOrdersBefore, workOrders.Count);
         var after = workOrders.Single(w => w.LotNumber == DemoSeeder.PackedLot);
         Assert.NotEqual(before.Id, after.Id); // really a new database, not the old rows
         Assert.Equal(WorkOrderStatus.Completed, after.Status);
