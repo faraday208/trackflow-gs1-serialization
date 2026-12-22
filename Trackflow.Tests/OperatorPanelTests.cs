@@ -35,6 +35,8 @@ public abstract class OperatorPanelTestBase : BunitContext
     internal Func<PanelRequest, HttpResponseMessage?>? Script { get; set; }
     /// <summary>When set, answers to POST requests wait for it (to look at the busy state).</summary>
     internal TaskCompletionSource? Gate { get; set; }
+    /// <summary>When set, the answer to the meta request waits for it (the session is not known yet).</summary>
+    internal TaskCompletionSource? MetaGate { get; set; }
 
     protected OperatorPanelTestBase()
     {
@@ -42,6 +44,7 @@ public abstract class OperatorPanelTestBase : BunitContext
         Services.AddSingleton(new TrackflowApi(new HttpClient(new Handler(this)) { BaseAddress = new Uri("http://panel.test/") }));
         Services.AddSingleton(sp => new PanelMeta(sp.GetRequiredService<TrackflowApi>()));
         Services.AddSingleton(sp => new OperatorSession(sp.GetRequiredService<TrackflowApi>(), sp.GetRequiredService<PanelMeta>()));
+        Services.AddSingleton(sp => new BrowseChoice(sp.GetRequiredService<Microsoft.JSInterop.IJSRuntime>()));
     }
 
     internal OperatorSession Session => Services.GetRequiredService<OperatorSession>();
@@ -74,6 +77,9 @@ public abstract class OperatorPanelTestBase : BunitContext
             if (request.Method != HttpMethod.Get && owner.Gate is { } gate)
                 await gate.Task;
 
+            if (recorded.Path == "/api/meta" && owner.MetaGate is { } metaGate)
+                await metaGate.Task;
+
             if (owner.Script?.Invoke(recorded) is { } scripted)
                 return scripted;
 
@@ -98,25 +104,25 @@ public class SignInLinkTests
     [InlineData("/work-orders/3f2b8a52-1111-4a2b-9c3d-000000000001?node=abc", "/work-orders/3f2b8a52-1111-4a2b-9c3d-000000000001?node=abc")]
     [InlineData("/work-orders/new#top", "/work-orders/new#top")]
     [InlineData("/", "/")]
-    [InlineData(null, "/work-orders")]
-    [InlineData("", "/work-orders")]
-    [InlineData("work-orders", "/work-orders")] // no leading slash: not a path of this panel as written
-    [InlineData("https://evil.example/", "/work-orders")]
-    [InlineData("http://evil.example/", "/work-orders")]
-    [InlineData("//evil.example/x", "/work-orders")] // protocol-relative
-    [InlineData("/\\evil.example", "/work-orders")] // browsers read /\ as //
-    [InlineData("/ok\\path", "/work-orders")]
-    [InlineData("javascript:alert(1)", "/work-orders")]
-    [InlineData("/work-orders\r\nSet-Cookie: x=1", "/work-orders")]
-    [InlineData("/work-orders\t", "/work-orders")]
-    [InlineData("/sign-in", "/work-orders")] // never back to the form it came from
-    [InlineData("/sign-in/?returnUrl=%2Fx", "/work-orders")]
-    [InlineData("/Sign-In#x", "/work-orders")]
+    [InlineData(null, "/")]
+    [InlineData("", "/")]
+    [InlineData("work-orders", "/")] // no leading slash: not a path of this panel as written
+    [InlineData("https://evil.example/", "/")]
+    [InlineData("http://evil.example/", "/")]
+    [InlineData("//evil.example/x", "/")] // protocol-relative
+    [InlineData("/\\evil.example", "/")] // browsers read /\ as //
+    [InlineData("/ok\\path", "/")]
+    [InlineData("javascript:alert(1)", "/")]
+    [InlineData("/work-orders\r\nSet-Cookie: x=1", "/")]
+    [InlineData("/work-orders\t", "/")]
+    [InlineData("/sign-in", "/")] // never back to the form it came from
+    [InlineData("/sign-in/?returnUrl=%2Fx", "/")]
+    [InlineData("/Sign-In#x", "/")]
     [InlineData("/sign-in-help", "/sign-in-help")]
     public void Only_a_path_of_the_panel_may_be_returned_to(string? given, string expected) => Assert.Equal(expected, SignInLink.Sanitize(given));
 
     [Fact]
-    public void An_overlong_address_is_not_returned_to() => Assert.Equal("/work-orders", SignInLink.Sanitize("/" + new string('a', 2048)));
+    public void An_overlong_address_is_not_returned_to() => Assert.Equal("/", SignInLink.Sanitize("/" + new string('a', 2048)));
 
     [Fact]
     public void The_link_escapes_the_return_path_and_the_router_address_gets_its_slash()
@@ -711,7 +717,7 @@ public class SignInPageTests : OperatorPanelTestBase
     }
 
     [Fact]
-    public void Without_a_return_address_it_goes_to_the_work_orders()
+    public void Without_a_return_address_it_goes_to_the_start_page_which_opens_the_featured_work_order()
     {
         ScriptLogin(new HttpResponseMessage(HttpStatusCode.NoContent));
         var cut = Open();
@@ -720,7 +726,7 @@ public class SignInPageTests : OperatorPanelTestBase
 
         cut.Find("form").Submit();
 
-        cut.WaitForAssertion(() => Assert.EndsWith("/work-orders", Navigation.Uri));
+        cut.WaitForAssertion(() => Assert.Equal("http://localhost/", Navigation.Uri));
     }
 
     [Theory]
@@ -737,7 +743,7 @@ public class SignInPageTests : OperatorPanelTestBase
 
         cut.Find("form").Submit();
 
-        cut.WaitForAssertion(() => Assert.Equal("http://localhost/work-orders", Navigation.Uri));
+        cut.WaitForAssertion(() => Assert.Equal("http://localhost/", Navigation.Uri));
     }
 
     [Fact]
@@ -814,7 +820,7 @@ public class SignInPageTests : OperatorPanelTestBase
         Assert.Equal(1, Requests.Count(r => r.Path == "/api/auth/login"));
 
         Gate.SetResult();
-        cut.WaitForAssertion(() => Assert.EndsWith("/work-orders", Navigation.Uri));
+        cut.WaitForAssertion(() => Assert.Equal("http://localhost/", Navigation.Uri));
     }
 }
 
@@ -1384,5 +1390,140 @@ public class WorkOrderListSignInTests : OperatorPanelTestBase
         await cut.InvokeAsync(Session.SignOutAsync);
 
         cut.WaitForAssertion(() => Assert.Equal("Sign in to create a work order", cut.Find(".page-head a").TextContent));
+    }
+}
+
+public class StartPageTests : OperatorPanelTestBase
+{
+    private static readonly Guid Featured = Guid.Parse("3f2b8a52-1111-4a2b-9c3d-000000000001");
+
+    public StartPageTests()
+    {
+        Script = r => r.Path == "/api/workorders"
+            ? Json(new[] { new WorkOrderDto { Id = Featured, LotNumber = "L1", Status = WorkOrderStatus.Completed } })
+            : null;
+    }
+
+    private IRenderedComponent<Home> Open()
+    {
+        var cut = Render<Home>();
+        cut.WaitForState(() => !Navigation.Uri.EndsWith("localhost/") || cut.FindAll(".skeleton").Count == 0);
+        return cut;
+    }
+
+    [Fact]
+    public void An_anonymous_visitor_of_a_deployment_with_sign_in_is_sent_to_the_sign_in_page_without_a_return_address()
+    {
+        Open();
+
+        Assert.Equal("http://localhost/sign-in", Navigation.Uri);
+        Assert.DoesNotContain(Requests, r => r.Path == "/api/workorders"); // the work order is not even asked for
+    }
+
+    [Fact]
+    public async Task A_signed_in_visitor_gets_the_featured_work_order()
+    {
+        await SignedInAsync();
+
+        Open();
+
+        Assert.Equal($"http://localhost/work-orders/{Featured}", Navigation.Uri);
+    }
+
+    [Fact]
+    public void A_deployment_without_sign_in_opens_the_featured_work_order()
+    {
+        Meta = new MetaDto { Version = "2.0.0" };
+
+        Open();
+
+        Assert.Equal($"http://localhost/work-orders/{Featured}", Navigation.Uri);
+    }
+
+    [Fact]
+    public void A_visitor_who_chose_to_browse_gets_the_featured_work_order()
+    {
+        JSInterop.Setup<bool>("trackflow.isBrowsing").SetResult(true);
+
+        Open();
+
+        Assert.Equal($"http://localhost/work-orders/{Featured}", Navigation.Uri);
+    }
+
+    [Fact]
+    public void Nothing_is_redirected_before_the_session_is_known()
+    {
+        var gate = MetaGate = new TaskCompletionSource();
+
+        var cut = Render<Home>();
+
+        Assert.Equal("http://localhost/", Navigation.Uri);
+        Assert.Single(cut.FindAll(".skeleton"));
+        gate.SetResult();
+        cut.WaitForAssertion(() => Assert.Equal("http://localhost/sign-in", Navigation.Uri));
+    }
+
+    [Fact]
+    public void An_empty_deployment_still_says_so_to_a_visitor_who_may_look()
+    {
+        JSInterop.Setup<bool>("trackflow.isBrowsing").SetResult(true);
+        Script = r => r.Path == "/api/workorders" ? Json(Array.Empty<WorkOrderDto>()) : null;
+
+        var cut = Open();
+
+        Assert.Equal("No work orders yet", cut.Find("h1").TextContent);
+    }
+}
+
+public class BrowseWithoutSigningInTests : OperatorPanelTestBase
+{
+    private IRenderedComponent<SignIn> Open()
+    {
+        Navigation.NavigateTo("/sign-in");
+        var cut = Render<SignIn>();
+        cut.WaitForState(() => cut.FindAll(".skeleton").Count == 0);
+        return cut;
+    }
+
+    [Fact]
+    public void The_sign_in_page_offers_a_quiet_read_only_way_in()
+    {
+        var cut = Open();
+
+        var link = cut.Find(".signin-browse button.link");
+        Assert.Equal("Browse without signing in", link.TextContent);
+        Assert.Contains("Read-only", cut.Find(".signin-browse .signin-note").TextContent);
+    }
+
+    [Fact]
+    public void Choosing_it_remembers_the_choice_for_the_tab_and_goes_to_the_start_page()
+    {
+        var cut = Open();
+
+        cut.Find(".signin-browse button.link").Click();
+
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == "trackflow.setBrowsing");
+        Assert.Equal("http://localhost/", Navigation.Uri);
+    }
+
+    [Fact]
+    public async Task The_choice_holds_for_the_rest_of_the_page_even_where_storage_is_blocked()
+    {
+        var choice = Services.GetRequiredService<BrowseChoice>();
+        Assert.False(await choice.IsBrowsingAsync());
+
+        await choice.ChooseAsync(); // loose JS answers nothing, as a blocked storage would
+
+        Assert.True(await choice.IsBrowsingAsync());
+    }
+
+    [Fact]
+    public void The_link_is_not_offered_where_there_is_no_sign_in_to_skip()
+    {
+        Meta = new MetaDto { Version = "2.0.0" };
+
+        var cut = Open();
+
+        Assert.Empty(cut.FindAll(".signin-browse"));
     }
 }

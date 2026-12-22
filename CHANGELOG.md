@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-22
+
+### Changed
+- **Web panel: the demo opens on the sign-in page.** Where sign-in is available (`/api/meta` `signIn.available`), a visitor who is not signed in and has not chosen otherwise is taken from `/` to `/sign-in`; a quiet link, "Browse without signing in", opens the featured work order read-only and is remembered for the browser tab (`sessionStorage`), so a reload or a click on the brand does not send the visitor back. Signed in, without sign-in on the deployment, or browsing, `/` opens the featured work order as before. Signing in without a return address now lands on the featured work order instead of the work order list. Deep links stay open to anonymous visitors; the API is unchanged.
+
 ## [2.1.0] - 2026-12-22
 
 ### Added

@@ -4,6 +4,12 @@ A GS1 serialization and aggregation **simulation** built with .NET 10. It is a d
 
 **Live demo: https://trackflow.ahmetfarukalacam.com** (fictional sample data, reset every night; reading needs no key)
 
+The demo opens on a sign-in page with a public demo account. It can also be browsed read-only without signing in:
+
+![The sign-in page with the demo account shown beside the form](docs/panel-sign-in.png)
+
+A completed work order, as the panel shows it:
+
 ![The web panel: a completed work order with its pallet, box and serial hierarchy and the SSCC label of pallet 1](docs/panel-work-order.png)
 
 The demo also has a public operator account, so the workflow can be tried without the API key:
@@ -21,7 +27,7 @@ Each point below is backed by code in this repository.
 - **Request cancellation.** A client that disconnects cancels the work down to the database call, and a cancelled write leaves nothing partial.
 - **EPCIS 2.0 export** of a work order (commissioning, inspection and packing events), checked against the EPCIS JSON schema by `scripts/epcis-validate.sh`.
 - **A Blazor WebAssembly panel** (`Trackflow.Web`), served by the API at `/`: work order hierarchy, DataMatrix and logistic labels drawn in the browser, trace by SSCC or serial number, products and customers. It reads without a key; on the demo a visitor can also sign in as the demo operator and run the workflow (see [Demo operator sign-in](#demo-operator-sign-in)), everything else stays locked.
-- **1,295 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
+- **1,305 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
 
 The work order list holds about six weeks of sample history: totals over all work orders, a status filter, a text filter over lot, product and customer, sortable columns, and the filter and sort kept in the address:
 
@@ -263,9 +269,7 @@ It is the same code as the default stack, with a few switches (the sections belo
 
 ### Demo operator sign-in
 
-A visitor can sign in to the panel as a demo operator, without the API key. The account exists only when `Demo:Enabled` is true and `Demo:Operator:Email` and `Demo:Operator:Password` are both set (the demo compose file sets them from `DEMO_OPERATOR_EMAIL` and `DEMO_OPERATOR_PASSWORD`, default `operator@trackflow.example` and `user1234`). Otherwise `/api/auth/*` answers `404` and `/api/meta` reports `signIn.available=false`. The credential is **public on purpose**: the sign-in page shows it with a "Fill in" button, because the instance is a shared sandbox that is reset every night.
-
-![The sign-in page with the demo account shown beside the form](docs/panel-sign-in.png)
+A visitor can sign in to the panel as a demo operator, without the API key. The account exists only when `Demo:Enabled` is true and `Demo:Operator:Email` and `Demo:Operator:Password` are both set (the demo compose file sets them from `DEMO_OPERATOR_EMAIL` and `DEMO_OPERATOR_PASSWORD`, default `operator@trackflow.example` and `user1234`). Otherwise `/api/auth/*` answers `404` and `/api/meta` reports `signIn.available=false`. The credential is **public on purpose**: the sign-in page shows it with a "Fill in" button, because the instance is a shared sandbox that is reset every night. On such a deployment the panel opens on the sign-in page; **Browse without signing in** opens the featured work order read-only instead, and the panel remembers the choice for the browser tab. Direct links to a work order, the trace and the lists stay open to everyone, and without the demo operator account the panel opens on the featured work order as before.
 
 What a signed-in operator can do, besides everything a visitor can read: create a work order (`POST /api/workorders`), print (`.../print`, `.../print/{count}`), verify (`.../verify`, `verify-single`, `retry-verify`) and pack (`.../aggregate`, `.../boxes`, `.../pallets`). Everything else (customers and products, PLC, status changes, deleting, resetting) still needs the API key and answers `403` to the operator. The existing limits (quantity, work order and serial caps, request body size, write rate limit) apply to the operator as they do to a key holder; sign-in attempts have their own limit (`RateLimit:LoginLimit`, 10 per client address and window).
 

@@ -12,6 +12,7 @@ builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.
 builder.Services.AddScoped<TrackflowApi>();
 builder.Services.AddScoped<PanelMeta>();
 builder.Services.AddScoped<OperatorSession>();
+builder.Services.AddScoped<BrowseChoice>();
 
 var host = builder.Build();
 // Whether the visitor is signed in is known before the first screen draws (a failure only means "not signed in")

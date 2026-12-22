@@ -19,5 +19,14 @@ window.trackflow = {
         if (!pane) return;
         var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         pane.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+    },
+
+    // The visitor chose to browse without signing in; kept for the browser tab only. Storage can be blocked: then it is simply not remembered.
+    isBrowsing: function () {
+        try { return window.sessionStorage.getItem('trackflow.browsing') === '1'; } catch (e) { return false; }
+    },
+
+    setBrowsing: function () {
+        try { window.sessionStorage.setItem('trackflow.browsing', '1'); } catch (e) { /* not remembered */ }
     }
 };

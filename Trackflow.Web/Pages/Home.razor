@@ -1,6 +1,8 @@
 @page "/"
 @inject TrackflowApi Api
 @inject NavigationManager Navigation
+@inject OperatorSession Session
+@inject BrowseChoice Browse
 
 <PageTitle>Trackflow</PageTitle>
 
@@ -33,6 +35,14 @@
         _state = State.Loading;
         try
         {
+            // Nothing is shown and nothing is redirected before the session is known
+            await Session.LoadAsync();
+            if (Session.Available && !Session.SignedIn && !await Browse.IsBrowsingAsync())
+            {
+                Navigation.NavigateTo(SignInLink.Page, replace: true);
+                return;
+            }
+
             var orders = await Api.GetWorkOrdersAsync();
             if (orders.Count == 0)
             {

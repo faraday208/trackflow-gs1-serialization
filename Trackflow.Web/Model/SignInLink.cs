@@ -5,8 +5,8 @@ public static class SignInLink
 {
     public const string Page = "sign-in";
 
-    /// <summary>Where a visitor lands after signing in when nothing (valid) says otherwise.</summary>
-    public const string DefaultReturn = "/work-orders";
+    /// <summary>Where a visitor lands after signing in when nothing (valid) says otherwise: the start page, which opens the featured work order.</summary>
+    public const string DefaultReturn = "/";
 
     /// <summary>The sign-in page, asking to come back to <paramref name="returnPath"/> (a path of this panel, with a leading slash).</summary>
     public static string To(string returnPath) => $"{Page}?returnUrl={Uri.EscapeDataString(returnPath)}";
