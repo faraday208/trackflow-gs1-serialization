@@ -6,7 +6,11 @@
             <LockedAction Label="@label" />
         }
     </div>
-    @if (ShowNote)
+    @if (ShowNote && SignInHref is not null)
+    {
+        <p class="locked-note"><a href="@SignInHref">Sign in to run the workflow</a>; @SignInRest</p>
+    }
+    else if (ShowNote)
     {
         <p class="locked-note">@(WriteProtected
             ? "Write actions need an API key; visitors are read-only."
@@ -22,4 +26,8 @@
     [Parameter] public bool WriteProtected { get; set; } = true;
     /// <summary>False where the screen already says it once, for example a record beside a list that has the note.</summary>
     [Parameter] public bool ShowNote { get; set; } = true;
+    /// <summary>When the deployment offers demo sign-in: the address of the sign-in page. The note then invites the visitor to sign in.</summary>
+    [Parameter] public string? SignInHref { get; set; }
+    /// <summary>What the invitation says about the actions that sign-in does not unlock.</summary>
+    [Parameter] public string SignInRest { get; set; } = "the rest needs an API key.";
 }

@@ -1,0 +1,122 @@
+@using System.Net
+@using Trackflow.Shared.Http
+@implements IDisposable
+@inject TrackflowApi Api
+@inject OperatorSession Session
+
+@* The line workflow as real buttons for a signed-in demo operator: print, verify and pack. Reset stays locked: it needs the API key. *@
+<div class="operator-actions">
+    <div class="operator-buttons" role="group" aria-label="Work order actions">
+        <button type="button" class="btn" disabled="@(_busy is not null || !CanPrint)" aria-busy="@Busy(Step.Print)" @onclick="PrintAsync">@Label(Step.Print, "Print all", "Printing")</button>
+        <button type="button" class="btn" disabled="@(_busy is not null || !CanVerify)" aria-busy="@Busy(Step.Verify)" @onclick="VerifyAsync">@Label(Step.Verify, "Verify all", "Verifying")</button>
+        <button type="button" class="btn" disabled="@(_busy is not null || !CanAggregate)" aria-busy="@Busy(Step.Aggregate)" @onclick="AggregateAsync">@Label(Step.Aggregate, "Aggregate", "Aggregating")</button>
+        <LockedAction Label="Reset" Reason="Reset needs the API key" />
+    </div>
+    <p class="locked-note">@Hint Reset needs the API key.</p>
+    @if (_result is not null)
+    {
+        <p class="operator-result" role="status">@_result</p>
+    }
+    @if (_failure is not null)
+    {
+        <p class="note" role="alert" tabindex="-1" @ref="_failureRef">@_failure</p>
+    }
+</div>
+
+@code {
+    private enum Step { Print, Verify, Aggregate }
+
+    private Step? _busy;
+    private string? _result;
+    private string? _failure;
+    private bool _focusFailure;
+    private ElementReference _failureRef;
+
+    [Parameter, EditorRequired] public WorkOrderDetailDto Detail { get; set; } = null!;
+    [Parameter, EditorRequired] public StatusCounts Counts { get; set; } = null!;
+
+    /// <summary>Called after an action succeeded: the screen loads the work order again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    // Same rules as the API accepts: print takes Generated serials, verify takes Printed ones, aggregate takes Verified ones.
+    // A completed order has been packed (aggregating again would start the packing over) and a cancelled one is closed.
+    private bool Open => Detail.Status is WorkOrderStatus.Created or WorkOrderStatus.InProgress;
+    private bool CanPrint => Open && Counts.Generated > 0;
+    private bool CanVerify => Open && Counts.Printed > 0;
+    private bool CanAggregate => Open && Counts.Verified > 0;
+
+    private string Hint => Detail.Status switch
+    {
+        WorkOrderStatus.Completed => "This work order is completed: its serials are packed.",
+        WorkOrderStatus.Cancelled => "This work order is cancelled.",
+        _ when Counts.Generated + Counts.Printed + Counts.Verified == 0 => "There is nothing left to run.",
+        _ when !CanPrint && !CanVerify && CanAggregate => "Everything printed is verified: aggregate to pack it.",
+        _ => "Run the steps in order: print, verify, aggregate."
+    };
+
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private string? Busy(Step step) => _busy == step ? "true" : null;
+
+    private string Label(Step step, string idle, string busy) => _busy == step ? busy + "..." : idle;
+
+    private Task PrintAsync() => RunAsync(Step.Print, async () =>
+    {
+        var result = await Api.PrintAllAsync(Detail.Id);
+        return $"Printed {result.Printed} of {result.Total} {Plural(result.Total)}" + (result.Failed > 0 ? $"; {result.Failed} failed and can be printed again." : ".");
+    });
+
+    private Task VerifyAsync() => RunAsync(Step.Verify, async () =>
+    {
+        var result = await Api.VerifyAllAsync(Detail.Id);
+        return $"Verified {result.Verified} of {result.Total} {Plural(result.Total)}" + (result.Rejected > 0 ? $"; the camera rejected {result.Rejected}." : ".");
+    });
+
+    private Task AggregateAsync() => RunAsync(Step.Aggregate, async () =>
+    {
+        var result = await Api.AggregateAsync(Detail.Id);
+        return $"Packed {result.TotalSerials} {Plural(result.TotalSerials)} into {result.TotalBoxes} {(result.TotalBoxes == 1 ? "box" : "boxes")} and {result.TotalPallets} {(result.TotalPallets == 1 ? "pallet" : "pallets")}.";
+    });
+
+    private static string Plural(int count) => count == 1 ? "serial" : "serials";
+
+    private async Task RunAsync(Step step, Func<Task<string>> action)
+    {
+        if (_busy is not null)
+            return;
+        _busy = step;
+        _result = null;
+        _failure = null;
+        try
+        {
+            _result = await action();
+            await OnChanged.InvokeAsync();
+        }
+        catch (ApiException e) when (e.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            Session.Expire(); // the notice above the page says so and offers the sign-in page
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiException)
+        {
+            _failure = LoadFailure.From(e).Message;
+            _focusFailure = true;
+        }
+        finally
+        {
+            _busy = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusFailure && _failure is not null)
+        {
+            _focusFailure = false;
+            await _failureRef.FocusAsync();
+        }
+    }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

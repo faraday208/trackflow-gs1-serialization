@@ -178,10 +178,32 @@ public class DemoResetServiceTests
 
     // Since .NET 10 BackgroundService.StartAsync returns before ExecuteAsync has run, so the first schedule log (and the
     // timer behind it) appears asynchronously; before .NET 10 it was already there when StartAsync returned.
-    private static async Task StartAndWaitForFirstScheduleAsync(DemoResetService service, ListLogger log)
+    /// <summary>
+    /// A fake clock that counts the timers created on it. The service logs "Next demo reset" before it registers its
+    /// timer, so a test that advances the clock right after the log can advance it before the timer exists and the
+    /// timer then never fires. Waiting for the timer itself closes that window.
+    /// </summary>
+    private sealed class CountingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private int _timers;
+        public int Timers => Volatile.Read(ref _timers);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _timers); // after the timer is registered with the clock
+            return timer;
+        }
+    }
+
+    private static Task WaitForTimersAsync(CountingTimeProvider time, int count) => WaitUntilAsync(() => time.Timers >= count);
+
+    // Since .NET 10 BackgroundService.StartAsync returns before ExecuteAsync has run, so the first timer
+    // appears asynchronously; before .NET 10 it was already there when StartAsync returned.
+    private static async Task StartAndWaitForFirstScheduleAsync(DemoResetService service, CountingTimeProvider time)
     {
         await service.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => log.Count("Next demo reset") == 1);
+        await WaitForTimersAsync(time, 1);
     }
 
     private static DemoResetService Create(FakeTimeProvider time, IDemoReset reset, ListLogger log, int hour = 3) =>
@@ -190,12 +212,12 @@ public class DemoResetServiceTests
     [Fact]
     public async Task RunsOncePerDay_AtTheConfiguredUtcHour()
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var time = new CountingTimeProvider(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
         var reset = new FakeReset(time);
         var log = new ListLogger();
         var service = Create(time, reset, log);
 
-        await StartAndWaitForFirstScheduleAsync(service, log);
+        await StartAndWaitForFirstScheduleAsync(service, time);
         Assert.Equal(1, log.Count("Next demo reset"));
 
         time.Advance(TimeSpan.FromHours(16)); // 02:00
@@ -206,7 +228,8 @@ public class DemoResetServiceTests
         await WaitUntilAsync(() => reset.Calls == 1);
         Assert.Equal(new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero), reset.At[0]);
 
-        await WaitUntilAsync(() => log.Count("Next demo reset") == 2);
+        await WaitForTimersAsync(time, 2);
+        Assert.Equal(2, log.Count("Next demo reset"));
         time.Advance(TimeSpan.FromHours(24));
         await WaitUntilAsync(() => reset.Calls == 2);
         Assert.Equal(new DateTimeOffset(2026, 12, 23, 3, 0, 0, TimeSpan.Zero), reset.At[1]);
@@ -217,15 +240,16 @@ public class DemoResetServiceTests
     [Fact]
     public async Task AFailedReset_IsLoggedAndRetriedAfterTheRetryDelay()
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 21, 2, 0, 0, TimeSpan.Zero));
+        var time = new CountingTimeProvider(new DateTimeOffset(2026, 12, 21, 2, 0, 0, TimeSpan.Zero));
         var reset = new FakeReset(time, call => call == 1 ? new IOException("disk full") : null);
         var log = new ListLogger();
         var service = Create(time, reset, log);
 
-        await StartAndWaitForFirstScheduleAsync(service, log);
+        await StartAndWaitForFirstScheduleAsync(service, time);
         time.Advance(TimeSpan.FromHours(1));
         await WaitUntilAsync(() => reset.Calls == 1);
         await WaitUntilAsync(() => log.Count("Demo reset failed") == 1);
+        await WaitForTimersAsync(time, 2); // the retry delay
 
         time.Advance(TimeSpan.FromMinutes(14));
         await Task.Delay(50);
@@ -233,7 +257,8 @@ public class DemoResetServiceTests
 
         time.Advance(TimeSpan.FromMinutes(1));
         await WaitUntilAsync(() => reset.Calls == 2);
-        await WaitUntilAsync(() => log.Count("Next demo reset") == 2);
+        await WaitForTimersAsync(time, 3); // the next daily schedule
+        Assert.Equal(2, log.Count("Next demo reset"));
         Assert.Equal(1, log.Count("Demo reset failed"));
 
         await service.StopAsync(CancellationToken.None);
@@ -242,12 +267,12 @@ public class DemoResetServiceTests
     [Fact]
     public async Task ARefusedReset_EndsTheSchedule()
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 21, 2, 0, 0, TimeSpan.Zero));
+        var time = new CountingTimeProvider(new DateTimeOffset(2026, 12, 21, 2, 0, 0, TimeSpan.Zero));
         var reset = new FakeReset(time, _ => new DemoResetRefusedException("refusing"));
         var log = new ListLogger();
         var service = Create(time, reset, log);
 
-        await StartAndWaitForFirstScheduleAsync(service, log);
+        await StartAndWaitForFirstScheduleAsync(service, time);
         time.Advance(TimeSpan.FromHours(1));
         await WaitUntilAsync(() => log.Count("The daily reset is disabled") == 1);
 
@@ -261,7 +286,7 @@ public class DemoResetServiceTests
     [Fact]
     public async Task Stopping_EndsTheWaitWithoutResetting()
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var time = new CountingTimeProvider(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
         var reset = new FakeReset(time);
         var service = Create(time, reset, new ListLogger());
 

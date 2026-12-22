@@ -1,0 +1,42 @@
+@implements IDisposable
+@inject OperatorSession Session
+@inject NavigationManager Navigation
+
+@if (Session.SignedIn)
+{
+    <span class="topbar-session">
+        <span class="topbar-account"><span class="visually-hidden">Signed in as </span>@Session.Email</span>
+        <button type="button" class="topbar-button" @onclick="SignOutAsync">Sign out</button>
+    </span>
+}
+else if (Session.Available)
+{
+    <a href="@SignInLink.To(SignInLink.ReturnPathOf(Navigation.ToBaseRelativePath(Navigation.Uri)))">Sign in</a>
+}
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+        await Session.LoadAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
+
+    private async Task SignOutAsync()
+    {
+        await Session.SignOutAsync();
+        // A signed-out visitor has nothing to do on a form that needs the session
+        if (Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("work-orders/new", StringComparison.OrdinalIgnoreCase))
+            Navigation.NavigateTo("work-orders");
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

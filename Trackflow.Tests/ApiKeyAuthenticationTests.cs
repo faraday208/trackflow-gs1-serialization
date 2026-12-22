@@ -211,7 +211,8 @@ public class ApiKeyAuthenticationTests
     // --- Guard: a future write endpoint must not ship unprotected by accident ---
 
     /// <summary>Write-method endpoints that are open on purpose. Adding one here is a conscious decision.</summary>
-    private static readonly HashSet<string> AllowedAnonymousWrites = new() { "POST api/gs1/parse" };
+    /// <remarks>The two sign-in endpoints are open because a visitor has no session before signing in (OperatorSignInTests covers them).</remarks>
+    private static readonly HashSet<string> AllowedAnonymousWrites = new() { "POST api/gs1/parse", "POST api/auth/login", "POST api/auth/logout" };
 
     private static bool IsSafe(string method) => method is "GET" or "HEAD" or "OPTIONS";
 

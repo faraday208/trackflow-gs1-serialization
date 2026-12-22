@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.API.Authentication;
 using Trackflow.Application.Exceptions;
 using Trackflow.Application.Services;
 using Trackflow.Shared.DTOs;
@@ -71,6 +73,7 @@ public class WorkOrdersController : ControllerBase
         return Content(JsonSerializer.Serialize(document, EpcisJson.Options), EpcisJson.MediaType);
     }
 
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]
@@ -93,6 +96,7 @@ public class WorkOrdersController : ControllerBase
         return NoContent();
     }
 
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{id:guid}/aggregate")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
@@ -103,6 +107,7 @@ public class WorkOrdersController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{id:guid}/boxes")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]
@@ -114,6 +119,7 @@ public class WorkOrdersController : ControllerBase
         return CreatedAtAction(nameof(PackingUnitsController.GetById), "PackingUnits", new { id = box.Id }, box);
     }
 
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{id:guid}/pallets")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProblemResponse(StatusCodes.Status400BadRequest)]

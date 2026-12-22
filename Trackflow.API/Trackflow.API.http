@@ -82,3 +82,21 @@ Content-Type: application/json
 X-Api-Key: {{apiKey}}
 
 "Completed"
+
+### Sign in as the demo operator (only when Demo:Enabled and Demo:Operator are set, otherwise 404; answers 204 and a trackflow.session cookie; the panel header is required)
+POST {{Trackflow.API_HostAddress}}/api/auth/login
+Content-Type: application/json
+X-Trackflow-Panel: 1
+
+{
+  "email": "operator@trackflow.example",
+  "password": "user1234"
+}
+
+### Who is signed in (the cookie of the login above is sent by clients that keep cookies)
+GET {{Trackflow.API_HostAddress}}/api/auth/session
+Accept: application/json
+
+### Sign out (204, the session is invalidated on the server)
+POST {{Trackflow.API_HostAddress}}/api/auth/logout
+X-Trackflow-Panel: 1

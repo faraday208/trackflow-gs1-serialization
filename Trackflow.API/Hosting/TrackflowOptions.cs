@@ -70,6 +70,9 @@ public sealed class DemoOptions
     /// <summary>Delay before a failed reset is tried again.</summary>
     public int ResetRetryMinutes { get; set; } = 15;
 
+    /// <summary>The public demo operator account (<c>Demo:Operator</c>). Sign-in is offered only when demo mode is on and both values are set.</summary>
+    public DemoOperatorOptions Operator { get; set; } = new();
+
     public void Validate()
     {
         if (ResetHourUtc is < 0 or > 23)
@@ -79,6 +82,23 @@ public sealed class DemoOptions
         if (ResetRetryMinutes < 1)
             throw new InvalidOperationException("Demo:ResetRetryMinutes must be at least 1.");
     }
+}
+
+/// <summary>
+/// Configuration section <c>Demo:Operator</c>. The credential is published on purpose (the panel's sign-in page shows it to every
+/// visitor), so it protects nothing: it only separates "may run the line workflow" from "may delete and reset". It comes from
+/// configuration or the environment (<c>Demo__Operator__Email</c>, <c>Demo__Operator__Password</c>), never from the source.
+/// </summary>
+public sealed class DemoOperatorOptions
+{
+    public string? Email { get; set; }
+
+    public string? Password { get; set; }
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Email) && !string.IsNullOrWhiteSpace(Password);
+
+    /// <summary>Exactly one of the two values is set: almost certainly a mistake worth a log line.</summary>
+    public bool IsPartlyConfigured => !IsConfigured && (!string.IsNullOrWhiteSpace(Email) || !string.IsNullOrWhiteSpace(Password));
 }
 
 /// <summary>Configuration section <c>RateLimit</c>: per-client-IP request limits (off by default).</summary>
@@ -94,14 +114,17 @@ public sealed class RateLimitOptions
     /// <summary>Write requests (everything except GET, HEAD, OPTIONS) per client IP and window; stricter than the general limit.</summary>
     public int WriteLimit { get; set; } = 30;
 
+    /// <summary>Sign-in attempts (<c>POST /api/auth/login</c>) per client IP and window; stricter than the write limit.</summary>
+    public int LoginLimit { get; set; } = 10;
+
     public int WindowSeconds { get; set; } = 60;
 
     public void Validate()
     {
         if (!Enabled)
             return;
-        if (PermitLimit < 1 || WriteLimit < 1)
-            throw new InvalidOperationException("RateLimit:PermitLimit and RateLimit:WriteLimit must be at least 1.");
+        if (PermitLimit < 1 || WriteLimit < 1 || LoginLimit < 1)
+            throw new InvalidOperationException("RateLimit:PermitLimit, RateLimit:WriteLimit and RateLimit:LoginLimit must be at least 1.");
         if (WindowSeconds < 1)
             throw new InvalidOperationException("RateLimit:WindowSeconds must be at least 1.");
     }

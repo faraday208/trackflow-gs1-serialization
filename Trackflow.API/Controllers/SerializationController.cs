@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Trackflow.API.Authentication;
 using Trackflow.Application.Exceptions;
 using Trackflow.Application.GS1;
 using Trackflow.Application.Services;
@@ -32,6 +34,7 @@ public class SerializationController : ControllerBase
     /// <summary>
     /// Prints all generated serials of a work order
     /// </summary>
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{workOrderId:guid}/print")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
@@ -44,6 +47,7 @@ public class SerializationController : ControllerBase
     /// <summary>
     /// Prints a given number of serials of a work order
     /// </summary>
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{workOrderId:guid}/print/{count:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
@@ -56,6 +60,7 @@ public class SerializationController : ControllerBase
     /// <summary>
     /// Verifies all printed serials of a work order
     /// </summary>
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{workOrderId:guid}/verify")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
@@ -68,6 +73,7 @@ public class SerializationController : ControllerBase
     /// <summary>
     /// Verifies a single serial number
     /// </summary>
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{serialId:guid}/verify-single")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]
@@ -80,6 +86,7 @@ public class SerializationController : ControllerBase
     /// <summary>
     /// Re-verifies a rejected serial (manual check)
     /// </summary>
+    [Authorize(Policy = OperatorDefaults.Policy)]
     [HttpPost("{serialId:guid}/retry-verify")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProblemResponse(StatusCodes.Status404NotFound)]

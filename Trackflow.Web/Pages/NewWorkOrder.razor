@@ -1,0 +1,225 @@
+@page "/work-orders/new"
+@implements IDisposable
+@using System.Net
+@using Trackflow.Shared.Http
+@inject TrackflowApi Api
+@inject OperatorSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>New work order - Trackflow</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">New work order</h1>
+    @if (!Session.SignedIn)
+    {
+        <p class="lede">Creating a work order needs a signed-in demo operator or the API key.</p>
+        @if (Session.Available)
+        {
+            <p><a class="btn btn-primary" href="@SignInLink.To("/work-orders/new")">Sign in</a></p>
+        }
+        <p><a href="work-orders">Back to the work orders</a></p>
+    }
+    else if (_failure is not null)
+    {
+        <ErrorPanel Level="2" Title="@(_failure.Kind == LoadFailureKind.Unreachable ? "API not reachable" : "The products could not be loaded")" Message="@_failure.Message" OnRetry="LoadAsync">
+            <a class="btn" href="work-orders">Back to the work orders</a>
+        </ErrorPanel>
+    }
+    else if (_products is null)
+    {
+        <div class="skeleton" role="status" aria-label="Loading products"><div class="sk-block sk-tall"></div></div>
+    }
+    else
+    {
+        <p class="lede">Generates the serial numbers of one production run. Printing, verifying and packing follow on the work order's page.</p>
+        <form class="order-form" @onsubmit="SubmitAsync" novalidate aria-label="New work order">
+            @if (_general is not null)
+            {
+                <p class="note" role="alert" tabindex="-1" id="form-general" @ref="_generalRef">@_general</p>
+            }
+            <div class="field form-wide">
+                <label for="wo-product">Product</label>
+                <select id="wo-product" class="form-input" @bind="_form.ProductIdText" @bind:event="onchange" aria-invalid="@Invalid("ProductId")" aria-describedby="@Described("ProductId")">
+                    <option value="">Choose a product</option>
+                    @foreach (var product in _products)
+                    {
+                        <option value="@product.Id">@product.Name (@product.GTIN)</option>
+                    }
+                </select>
+                @Error("ProductId")
+            </div>
+            <div class="field">
+                <label for="wo-lot">Lot number</label>
+                <input id="wo-lot" class="form-input code" type="text" maxlength="@NewWorkOrderForm.MaxLotLength" autocomplete="off" autocapitalize="off" spellcheck="false"
+                       @bind="_form.Lot" @bind:event="oninput" aria-invalid="@Invalid("LotNumber")" aria-describedby="@Described("LotNumber", "wo-lot-hint")" />
+                <p class="field-hint" id="wo-lot-hint">Up to @NewWorkOrderForm.MaxLotLength characters.</p>
+                @Error("LotNumber")
+            </div>
+            <div class="field">
+                <label for="wo-quantity">Quantity</label>
+                <input id="wo-quantity" class="form-input code" type="number" inputmode="numeric" min="1" max="@NewWorkOrderForm.MaxQuantity" step="1" autocomplete="off"
+                       @bind="_form.QuantityText" @bind:event="oninput" aria-invalid="@Invalid("Quantity")" aria-describedby="@Described("Quantity", "wo-quantity-hint")" />
+                <p class="field-hint" id="wo-quantity-hint">Units, 1 to @NewWorkOrderForm.MaxQuantity.ToString("N0"). The demo may allow fewer.</p>
+                @Error("Quantity")
+            </div>
+            <div class="field">
+                <label for="wo-expiry">Expiry date</label>
+                <input id="wo-expiry" class="form-input code" type="date" autocomplete="off"
+                       value="@_form.ExpiryText" @oninput="SetExpiry" aria-invalid="@Invalid("ExpiryDate")" aria-describedby="@Described("ExpiryDate")" />
+                @Error("ExpiryDate")
+            </div>
+            <div class="field">
+                <label for="wo-start">First serial number</label>
+                <input id="wo-start" class="form-input code" type="number" inputmode="numeric" min="0" step="1" autocomplete="off"
+                       @bind="_form.SerialStartText" @bind:event="oninput" aria-invalid="@Invalid("SerialStart")" aria-describedby="@Described("SerialStart", "wo-start-hint")" />
+                <p class="field-hint" id="wo-start-hint">Serial numbers are never reused for a GTIN. If the range is taken, the API says so; pick another start.</p>
+                @Error("SerialStart")
+            </div>
+            <div class="field">
+                <label for="wo-box">Units per box</label>
+                <input id="wo-box" class="form-input code" type="number" inputmode="numeric" min="1" step="1" autocomplete="off"
+                       @bind="_form.BoxCapacityText" @bind:event="oninput" aria-invalid="@Invalid("BoxCapacity")" aria-describedby="@Described("BoxCapacity")" />
+                @Error("BoxCapacity")
+            </div>
+            <div class="field">
+                <label for="wo-pallet">Boxes per pallet</label>
+                <input id="wo-pallet" class="form-input code" type="number" inputmode="numeric" min="1" step="1" autocomplete="off"
+                       @bind="_form.PalletCapacityText" @bind:event="oninput" aria-invalid="@Invalid("PalletCapacity")" aria-describedby="@Described("PalletCapacity")" />
+                @Error("PalletCapacity")
+            </div>
+            <div class="form-actions form-wide">
+                <button type="submit" class="btn btn-primary" disabled="@_busy" aria-busy="@(_busy ? "true" : null)">@(_busy ? "Creating" : "Create work order")</button>
+                <a class="btn" href="work-orders">Cancel</a>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    private readonly NewWorkOrderForm _form = new();
+    private Dictionary<string, string> _errors = new();
+    private List<ProductDto>? _products;
+    private LoadFailure? _failure;
+    private string? _general;
+    private bool _busy;
+    private string? _focusField;
+    private bool _focusGeneral;
+    private ElementReference _generalRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged;
+        _form.ExpiryText = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2).ToString("yyyy-MM-dd");
+        _form.SerialStartText = SuggestSerialStart(Random.Shared).ToString();
+        _form.Lot = "LOT-" + DateTime.UtcNow.ToString("yyMMdd");
+        if (Session.SignedIn)
+            await LoadAsync();
+    }
+
+    /// <summary>A start that is probably free: serial numbers are never reissued per GTIN, and the sample data uses the low ranges.</summary>
+    internal static int SuggestSerialStart(Random random) => 100_000 + random.Next(0, 800) * 1000;
+
+    private void SetExpiry(ChangeEventArgs e) => _form.ExpiryText = e.Value?.ToString() ?? "";
+
+    // The products are only asked for once somebody is signed in (a visitor sees the sign-in prompt and nothing is requested)
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Session.SignedIn && _products is null && _failure is null)
+            await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        _failure = null;
+        try
+        {
+            _products = await Api.GetProductsAsync();
+            if (_products.Count == 1)
+                _form.ProductIdText = _products[0].Id.ToString();
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiException)
+        {
+            _failure = LoadFailure.From(e);
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+            return;
+        _general = null;
+        _errors = _form.Validate();
+        if (_errors.Count > 0)
+        {
+            _focusField = NewWorkOrderForm.Fields.First(_errors.ContainsKey);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var created = await Api.CreateWorkOrderAsync(_form.ToDto());
+            Navigation.NavigateTo($"work-orders/{created.Id}");
+        }
+        catch (ApiException e) when (e.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            Session.Expire();
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiException)
+        {
+            if (e is ApiException api)
+            {
+                var (fields, general) = NewWorkOrderForm.Sort(api);
+                _errors = fields;
+                _general = general ?? (fields.Count > 0 ? "The API did not accept the work order. See the fields below." : null);
+                _focusField = NewWorkOrderForm.Fields.FirstOrDefault(fields.ContainsKey);
+            }
+            else
+            {
+                _general = LoadFailure.From(e).Message;
+            }
+            _focusGeneral = _focusField is null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusField is { } field)
+        {
+            _focusField = null;
+            await Js.InvokeVoidAsync("trackflow.focusById", FieldId(field));
+        }
+        else if (_focusGeneral && _general is not null)
+        {
+            _focusGeneral = false;
+            await _generalRef.FocusAsync();
+        }
+    }
+
+    [Inject] private IJSRuntime Js { get; set; } = null!;
+
+    private static string FieldId(string field) => field switch
+    {
+        NewWorkOrderForm.ProductId => "wo-product",
+        NewWorkOrderForm.LotNumber => "wo-lot",
+        NewWorkOrderForm.Quantity => "wo-quantity",
+        NewWorkOrderForm.ExpiryDate => "wo-expiry",
+        NewWorkOrderForm.SerialStart => "wo-start",
+        NewWorkOrderForm.BoxCapacity => "wo-box",
+        _ => "wo-pallet"
+    };
+
+    private string? Invalid(string field) => _errors.ContainsKey(field) ? "true" : null;
+
+    private string? Described(string field, string? hint = null) =>
+        _errors.ContainsKey(field) ? (hint is null ? "" : hint + " ") + FieldId(field) + "-error" : hint;
+
+    private RenderFragment? Error(string field) => !_errors.TryGetValue(field, out var message) ? null : @<p id="@(FieldId(field) + "-error")" class="field-error"><Icon Name="alert" Size="16" />@message</p>;
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

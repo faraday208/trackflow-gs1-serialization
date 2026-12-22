@@ -6,6 +6,10 @@ A GS1 serialization and aggregation **simulation** built with .NET 10. It is a d
 
 ![The web panel: a completed work order with its pallet, box and serial hierarchy and the SSCC label of pallet 1](docs/panel-work-order.png)
 
+The demo also has a public operator account, so the workflow can be tried without the API key:
+
+![The panel signed in as the demo operator: a work order in progress with Print all, Verify all and Aggregate enabled](docs/panel-operator.png)
+
 ## What it shows
 
 Each point below is backed by code in this repository.
@@ -16,8 +20,8 @@ Each point below is backed by code in this repository.
 - **Typed JSON and OpenAPI 3.1.** Enums are strings, expiry is a date, instants carry `+00:00`, required request fields are enforced, and the generated OpenAPI 3.1 document is pinned by tests.
 - **Request cancellation.** A client that disconnects cancels the work down to the database call, and a cancelled write leaves nothing partial.
 - **EPCIS 2.0 export** of a work order (commissioning, inspection and packing events), checked against the EPCIS JSON schema by `scripts/epcis-validate.sh`.
-- **A Blazor WebAssembly panel** (`Trackflow.Web`), served by the API at `/`: work order hierarchy, DataMatrix and logistic labels drawn in the browser, trace by SSCC or serial number, products and customers. It reads only; write actions are shown locked.
-- **1,031 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
+- **A Blazor WebAssembly panel** (`Trackflow.Web`), served by the API at `/`: work order hierarchy, DataMatrix and logistic labels drawn in the browser, trace by SSCC or serial number, products and customers. It reads without a key; on the demo a visitor can also sign in as the demo operator and run the workflow (see [Demo operator sign-in](#demo-operator-sign-in)), everything else stays locked.
+- **1,295 tests** (xUnit, bUnit for the panel) that run the real HTTP pipeline on in-memory SQLite.
 
 The work order list holds about six weeks of sample history: totals over all work orders, a status filter, a text filter over lot, product and customer, sortable columns, and the filter and sort kept in the address:
 
@@ -257,6 +261,16 @@ It is the same code as the default stack, with a few switches (the sections belo
 - **Daily reset:** at 03:00 UTC the database is recreated and the sample data is created again. Everything visitors added is gone, and so are the ids of the sample data. The new database is built beside the old one and swapped in with one rename, so a failed reset leaves the old data in place. While it is swapped in (well under a second, plus the time running requests need to finish) requests get `503` with `Retry-After`, never a `500`. The simulated line state (PLC start and stop) is held in memory and is not part of the database.
 - **Limits** (the values of `docker-compose.demo.yml`; all configurable): 300 requests and 30 write requests (everything except GET, HEAD, OPTIONS) per client address and minute, answered with `429` (`application/problem+json`, `Retry-After`); health endpoints are exempt. A work order has at most 200 units, at most 60 work orders exist at a time (the sample data uses 41), at most 10,000 serial numbers are stored (deleted ones count: they stay in the database; the sample data uses about 6,750), a request body is at most 64 KB (`413` above that). A limit hit by a work order request answers `409` with the reason.
 
+### Demo operator sign-in
+
+A visitor can sign in to the panel as a demo operator, without the API key. The account exists only when `Demo:Enabled` is true and `Demo:Operator:Email` and `Demo:Operator:Password` are both set (the demo compose file sets them from `DEMO_OPERATOR_EMAIL` and `DEMO_OPERATOR_PASSWORD`, default `operator@trackflow.example` and `user1234`). Otherwise `/api/auth/*` answers `404` and `/api/meta` reports `signIn.available=false`. The credential is **public on purpose**: the sign-in page shows it with a "Fill in" button, because the instance is a shared sandbox that is reset every night.
+
+![The sign-in page with the demo account shown beside the form](docs/panel-sign-in.png)
+
+What a signed-in operator can do, besides everything a visitor can read: create a work order (`POST /api/workorders`), print (`.../print`, `.../print/{count}`), verify (`.../verify`, `verify-single`, `retry-verify`) and pack (`.../aggregate`, `.../boxes`, `.../pallets`). Everything else (customers and products, PLC, status changes, deleting, resetting) still needs the API key and answers `403` to the operator. The existing limits (quantity, work order and serial caps, request body size, write rate limit) apply to the operator as they do to a key holder; sign-in attempts have their own limit (`RateLimit:LoginLimit`, 10 per client address and window).
+
+How it works: `POST /api/auth/login` answers `204` and sets the `trackflow.session` cookie (HttpOnly, SameSite=Strict, `Secure` when the request is HTTPS, 8 hours, fixed). `GET /api/auth/session` tells who is signed in and `POST /api/auth/logout` ends the session on the server. A request that is authenticated by the cookie and is not a GET must carry `X-Trackflow-Panel: 1` (a cross-site request cannot add it), otherwise it answers `403`. Requests with the API key are unaffected. Sessions and the cookie keys are held in memory, so a restart signs everybody out; there is no volume for them. With the demo disabled, or without the operator settings, nothing changes.
+
 ### Running the demo stack
 
 ```bash
@@ -276,6 +290,8 @@ One `api` container, the SQLite file on the named volume `demodata` (`/data/trac
 | `PROXY_FORWARDED_FOR_HEADER` | `X-Forwarded-For` | header with the client address; `CF-Connecting-IP` also works behind Cloudflare |
 | `RATE_LIMIT_ENABLED` | `true` | per-client-address rate limits |
 | `RATE_LIMIT_PERMITS` / `RATE_LIMIT_WRITES` / `RATE_LIMIT_WINDOW_SECONDS` | `300` / `30` / `60` | requests, write requests and window |
+| `RATE_LIMIT_LOGINS` | `10` | sign-in attempts per client address and window |
+| `DEMO_OPERATOR_EMAIL` / `DEMO_OPERATOR_PASSWORD` | `operator@trackflow.example` / `user1234` | demo operator sign-in; public on purpose; leave either empty to switch it off |
 | `LIMIT_MAX_QUANTITY` | `200` | largest work order quantity (the built-in maximum of 10,000 always applies) |
 | `LIMIT_MAX_LIVE_WORK_ORDERS` | `60` | largest number of work orders that are not deleted |
 | `LIMIT_MAX_STORED_SERIALS` | `10000` | largest number of stored serial numbers, deleted ones included |
@@ -336,10 +352,12 @@ Settings use the usual ASP.NET Core configuration (environment variable `Section
 | `Database:SqliteBusyTimeoutSeconds` | `5` | SQLite: how long a writer waits for the write lock; also the command timeout |
 | `Demo:Enabled` | `false` | demo mode: seeds sample data when the database has none, daily reset, demo text in Swagger |
 | `Demo:ResetHourUtc` | `3` | UTC hour of the daily reset |
+| `Demo:Operator:Email` / `Demo:Operator:Password` | unset | demo operator sign-in; available only with `Demo:Enabled` and both set. Not in `appsettings.json` |
 | `Demo:AllowResetOnSqlServer` | `false` | the reset drops and recreates the database; on SQL Server it refuses to run unless this is `true` (set it only for a database that holds nothing but demo data) |
 | `Demo:ResetDrainTimeoutSeconds` / `Demo:ResetRetryMinutes` | `30` / `15` | how long a reset waits for running requests; delay before a failed reset is tried again |
 | `RateLimit:Enabled` | `false` | per-client-address rate limits |
 | `RateLimit:PermitLimit` / `WriteLimit` / `WindowSeconds` | `300` / `30` / `60` | requests and write requests per address and window |
+| `RateLimit:LoginLimit` | `10` | sign-in attempts per address and window (active when `RateLimit:Enabled`) |
 | `Proxy:TrustForwardedHeaders` | `false` | use the forwarded client address, from loopback and private peers only |
 | `Proxy:ForwardedForHeader` | `X-Forwarded-For` | header with the client address |
 | `Limits:MaxWorkOrderQuantity` | unset | largest work order quantity (never above the built-in 10,000) |

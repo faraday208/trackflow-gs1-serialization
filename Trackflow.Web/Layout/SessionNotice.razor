@@ -1,0 +1,38 @@
+@implements IDisposable
+@inject OperatorSession Session
+@inject NavigationManager Navigation
+
+@if (Session.Expired)
+{
+    <div class="session-notice">
+        <div class="notice" role="alert">
+            <Icon Name="alert" Size="20" />
+            <div>
+                <h2 tabindex="-1">You have been signed out</h2>
+                <p>Your session has ended (sessions last 8 hours, and a restart of the demo clears them), so the last action was not carried out.</p>
+                <div class="notice-actions">
+                    <a class="btn" href="@SignInLink.To(SignInLink.ReturnPathOf(Navigation.ToBaseRelativePath(Navigation.Uri)))">Sign in again</a>
+                    <button type="button" class="link" @onclick="Session.DismissExpired">Dismiss</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
+
+    public void Dispose()
+    {
+        Session.Changed -= OnChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

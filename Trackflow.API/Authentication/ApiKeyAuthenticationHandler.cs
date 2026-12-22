@@ -113,7 +113,8 @@ public sealed class ApiKeyAuthorizationHandler : AuthorizationHandler<ApiKeyRequ
                           HttpMethods.IsHead(http.Request.Method) ||
                           HttpMethods.IsOptions(http.Request.Method));
 
-        if (safeMethod || !_keyOptions.IsConfigured || context.User.Identity?.IsAuthenticated == true)
+        // Only the API key counts here: a signed-in demo operator is authenticated too, but may not do key-only writes
+        if (safeMethod || !_keyOptions.IsConfigured || context.User.HasIdentity(ApiKeyDefaults.Scheme))
             context.Succeed(requirement);
 
         return Task.CompletedTask;

@@ -27,4 +27,6 @@ public sealed record MetaDto
     public DateTimeOffset? NextResetAt { get; init; }
     /// <summary>True when write requests need the <c>X-Api-Key</c> header; reading never does.</summary>
     public bool WriteProtected { get; init; }
+    /// <summary>Whether visitors can sign in as the demo operator (create work orders, print, verify, pack) without the API key.</summary>
+    public SignInInfoDto SignIn { get; init; } = new();
 }

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- The one version of the application: assemblies, /api/meta, the OpenAPI document and the panel footer report it -->
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

@@ -6,6 +6,12 @@ window.trackflow = {
         return row ? row.getBoundingClientRect().height : 0;
     },
 
+    // Moves the focus to the form field with this id (the first field that needs attention after a failed submit).
+    focusById: function (id) {
+        var element = document.getElementById(id);
+        if (element) element.focus();
+    },
+
     // After a user selection on a narrow screen the columns are stacked and the label sits below the tree: bring it into view.
     revealDetail: function () {
         if (!window.matchMedia('(max-width: 56.25em)').matches) return;

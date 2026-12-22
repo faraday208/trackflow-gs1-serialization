@@ -118,6 +118,8 @@ public class WorkOrderListPageTests : BunitContext
         ];
         var handler = new StubApiHandler(Respond);
         Services.AddSingleton(new TrackflowApi(new HttpClient(handler) { BaseAddress = new Uri("http://panel.test/") }));
+        // Never loaded: a visitor who cannot sign in (the list then shows no sign-in link and no "New work order" button)
+        Services.AddSingleton(sp => new OperatorSession(sp.GetRequiredService<TrackflowApi>(), new PanelMeta(sp.GetRequiredService<TrackflowApi>())));
     }
 
     private HttpResponseMessage Respond(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch

@@ -25,6 +25,11 @@ services:
       # Demo mode: sample data, daily reset (UTC hour)
       - Demo__Enabled=${DEMO_ENABLED:-true}
       - Demo__ResetHourUtc=${DEMO_RESET_HOUR_UTC:-3}
+      # Demo operator sign-in (create work orders, print, verify, pack from the panel). The password is
+      # intentionally public: it unlocks only those four actions on a sandbox that is reset every night.
+      # Leave either empty to switch sign-in off. Sessions live in memory and end when the container restarts.
+      - Demo__Operator__Email=${DEMO_OPERATOR_EMAIL:-operator@trackflow.example}
+      - Demo__Operator__Password=${DEMO_OPERATOR_PASSWORD:-user1234}
       # Client address behind the tunnel (safe only because the port is bound to 127.0.0.1 above)
       - Proxy__TrustForwardedHeaders=${PROXY_TRUST_FORWARDED_HEADERS:-true}
       - Proxy__ForwardedForHeader=${PROXY_FORWARDED_FOR_HEADER:-X-Forwarded-For}
@@ -33,6 +38,7 @@ services:
       - RateLimit__PermitLimit=${RATE_LIMIT_PERMITS:-300}
       - RateLimit__WriteLimit=${RATE_LIMIT_WRITES:-30}
       - RateLimit__WindowSeconds=${RATE_LIMIT_WINDOW_SECONDS:-60}
+      - RateLimit__LoginLimit=${RATE_LIMIT_LOGINS:-10}
       # Resource caps
       - Limits__MaxWorkOrderQuantity=${LIMIT_MAX_QUANTITY:-200}
       - Limits__MaxLiveWorkOrders=${LIMIT_MAX_LIVE_WORK_ORDERS:-60}

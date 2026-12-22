@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject TrackflowApi Api
 @inject PanelMeta Meta
+@inject OperatorSession Session
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
@@ -33,7 +34,14 @@
         {
             <p class="note">@_counts.Rejected rejected @(_counts.Rejected == 1 ? "serial was" : "serials were") not accepted by the camera check and stay@(_counts.Rejected == 1 ? "s" : "") outside the boxes until re-verified.</p>
         }
-        <WorkOrderActions WriteProtected="_writeProtected" />
+        @if (Session.SignedIn)
+        {
+            <OperatorActions Detail="_detail" Counts="_counts!" OnChanged="ReloadAsync" />
+        }
+        else
+        {
+            <WorkOrderActions WriteProtected="_writeProtected" SignInHref="@(Session.Available ? SignInLink.To(SignInLink.ReturnPathOf(Navigation.ToBaseRelativePath(Navigation.Uri))) : null)" />
+        }
         <div class="columns">
             <section class="tree-pane" aria-label="Hierarchy">
                 <PackTree Model="_tree" SelectedId="_selected?.Id" OnSelect="Select" />
@@ -60,6 +68,10 @@
 
     /// <summary>The selected node lives in the address (<c>?node=</c>), so a copied link opens the same label.</summary>
     [SupplyParameterFromQuery(Name = "node")] public Guid? NodeId { get; set; }
+
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -104,6 +116,23 @@
         }
     }
 
+    /// <summary>After an operator action: fetches the order again and swaps the data in place (no skeleton, so the action buttons and their result line stay).</summary>
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            var detail = await Api.GetWorkOrderDetailAsync(Id);
+            _detail = detail;
+            _tree = PackTreeModel.Build(detail);
+            _counts = StatusCounts.From(detail.SerialNumbers);
+            ResolveSelection();
+        }
+        catch (Exception e) when (e is HttpRequestException or Trackflow.Shared.Http.ApiException)
+        {
+            _failure = LoadFailure.From(e);
+        }
+    }
+
     private void ResolveSelection()
     {
         if (_tree is null)
@@ -134,6 +163,7 @@
 
     public void Dispose()
     {
+        Session.Changed -= OnSessionChanged;
         _cts?.Cancel();
         _cts?.Dispose();
     }

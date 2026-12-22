@@ -11,5 +11,9 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
 builder.Services.AddScoped<TrackflowApi>();
 builder.Services.AddScoped<PanelMeta>();
+builder.Services.AddScoped<OperatorSession>();
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+// Whether the visitor is signed in is known before the first screen draws (a failure only means "not signed in")
+await host.Services.GetRequiredService<OperatorSession>().LoadAsync();
+await host.RunAsync();

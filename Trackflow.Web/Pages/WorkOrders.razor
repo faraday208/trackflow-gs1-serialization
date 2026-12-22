@@ -1,11 +1,23 @@
 @page "/work-orders"
 @inject TrackflowApi Api
 @inject NavigationManager Navigation
+@inject OperatorSession Session
+@implements IDisposable
 
 <PageTitle>Work orders - Trackflow</PageTitle>
 
 <div class="page">
-    <h1 tabindex="-1">Work orders</h1>
+    <div class="page-head">
+        <h1 tabindex="-1">Work orders</h1>
+        @if (Session.SignedIn)
+        {
+            <a class="btn btn-primary" href="work-orders/new">New work order</a>
+        }
+        else if (Session.Available)
+        {
+            <a class="page-head-link" href="@SignInLink.To("/work-orders/new")">Sign in to create a work order</a>
+        }
+    </div>
     @if (_orders is null && _failure is null)
     {
         <div class="skeleton" role="status" aria-label="Loading work orders"><div class="sk-block sk-tall"></div></div>
@@ -112,7 +124,15 @@
     [SupplyParameterFromQuery(Name = "sort")] public string? SortText { get; set; }
     [SupplyParameterFromQuery(Name = "dir")] public string? DirText { get; set; }
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged; // the session itself is loaded once at startup (Program.cs)
+        return LoadAsync();
+    }
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
 
     protected override void OnParametersSet()
     {

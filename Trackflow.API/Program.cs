@@ -94,12 +94,12 @@ builder.Services.AddScoped<PLCService>();
 builder.Services.AddOptions<ApiKeyOptions>().Bind(builder.Configuration.GetSection(ApiKeyOptions.SectionName));
 builder.Services.AddSingleton<IValidateOptions<ApiKeyOptions>, ApiKeyOptionsValidator>();
 builder.Services.AddSingleton<IAuthorizationHandler, ApiKeyAuthorizationHandler>();
-builder.Services.AddAuthentication(ApiKeyDefaults.Scheme)
+var authentication = builder.Services.AddAuthentication(ApiKeyDefaults.Scheme)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, null);
-builder.Services.AddAuthorizationBuilder()
-    .SetFallbackPolicy(new AuthorizationPolicyBuilder(ApiKeyDefaults.Scheme)
-        .AddRequirements(new ApiKeyRequirement())
-        .Build());
+// Demo operator sign-in (a session cookie next to the key; only in demo mode with an operator account configured) and the
+// "operator" policy of the four workflow steps. The fallback policy (key-only writes) is built there too.
+var operatorSignIn = new OperatorSignIn(demoOptions);
+builder.Services.AddTrackflowAuthorization(authentication, operatorSignIn);
 
 // Controllers
 // NotFound/InvalidRequest/Conflict exceptions of the services -> 404/400/409, inside MVC so that they are not logged as unhandled
@@ -171,6 +171,8 @@ builder.Services.AddOpenApi(options =>
     });
     options.AddDocumentTransformer<ApiKeySecuritySchemeTransformer>();
     options.AddOperationTransformer<ApiKeyOperationTransformer>();
+    options.AddDocumentTransformer<OperatorSignInDocumentTransformer>();
+    options.AddOperationTransformer<OperatorOperationTransformer>();
     options.AddOperationTransformer<ProblemDetailsOpenApiTransformer>();
     options.AddSchemaTransformer<EnumOpenApiTransformer>();
 });
@@ -183,6 +185,12 @@ if (!app.Services.GetRequiredService<IOptions<ApiKeyOptions>>().Value.IsConfigur
     app.Logger.LogWarning(
         "Auth:ApiKey is not configured: authentication is DISABLED and every endpoint is open " +
         "(allowed in the Development environment only). Set Auth__ApiKey to protect the write endpoints.");
+}
+
+if (demoOptions.Operator.IsPartlyConfigured)
+{
+    app.Logger.LogWarning(
+        "Demo:Operator needs both Email and Password: only one is set, so demo sign-in is NOT available.");
 }
 
 // Auto-migrate database (the migrations are written for SQL Server; any other provider, e.g. the SQLite

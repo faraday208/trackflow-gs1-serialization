@@ -6,9 +6,9 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Trackflow.API.Hosting;
 
 /// <summary>
-/// Per-client-IP rate limiting with the built-in ASP.NET Core rate limiter, as two chained fixed-window limiters:
-/// a general one (every method) and a stricter one for write methods (everything but GET, HEAD, OPTIONS). A request
-/// must pass both. Health endpoints are exempt so that probes never use up a client's budget and never get a 429.
+/// Per-client-IP rate limiting with the built-in ASP.NET Core rate limiter, as chained fixed-window limiters:
+/// a general one (every method), a stricter one for write methods (everything but GET, HEAD, OPTIONS) and the strictest
+/// for sign-in attempts (<c>POST /api/auth/login</c>). A request must pass all that apply. Health endpoints are exempt so that probes never use up a client's budget and never get a 429.
 /// Rejected requests answer 429 with an <c>application/problem+json</c> body and a Retry-After header.
 /// Requests rejected for a missing or wrong API key (401) count too, which slows down key guessing.
 /// </summary>
@@ -25,6 +25,11 @@ public static class RateLimiting
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             limiter.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                    !IsLogin(context)
+                        ? RateLimitPartition.GetNoLimiter("login-not-applicable")
+                        : RateLimitPartition.GetFixedWindowLimiter(
+                            "login:" + ClientKey(context), _ => Window(options.LoginLimit, window))),
                 PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsExempt(context) || !IsWrite(context)
                         ? RateLimitPartition.GetNoLimiter("writes-not-applicable")
@@ -62,6 +67,15 @@ public static class RateLimiting
 
     private static bool IsExempt(HttpContext context) =>
         context.Request.Path.StartsWithSegments("/health");
+
+    private static bool IsLogin(HttpContext context) =>
+        HttpMethods.IsPost(context.Request.Method)
+        // Routing also matches a trailing slash, so "/api/auth/login/" must draw on the same budget
+        && (context.Request.Path.Equals(LoginPath, StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.Equals(LoginPath + "/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The sign-in endpoint, which has its own (stricter) limit.</summary>
+    public const string LoginPath = "/api/auth/login";
 
     private static bool IsWrite(HttpContext context) =>
         !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)

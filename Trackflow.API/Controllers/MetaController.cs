@@ -24,7 +24,9 @@ public class MetaController : ControllerBase
 
     /// <summary>
     /// Describes this deployment: application version, whether it runs in demo mode, when the next scheduled demo reset
-    /// happens and whether write requests need an API key. Open to everyone (it is a GET); it never returns the key.
+    /// happens, whether write requests need an API key and whether visitors can sign in as the demo operator. Open to everyone
+    /// (it is a GET); it never returns the API key. The sign-in password is returned only when sign-in is on: it is the published
+    /// demo credential that the panel's sign-in page shows to every visitor.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -33,6 +35,7 @@ public class MetaController : ControllerBase
         // The demo services exist only in demo mode
         var demo = _services.GetService<DemoOptions>();
         var database = _services.GetService<DatabaseOptions>();
+        var signIn = _services.GetService<OperatorSignIn>();
 
         return Ok(new MetaDto
         {
@@ -41,7 +44,8 @@ public class MetaController : ControllerBase
             NextResetAt = demo != null && database != null && ResetIsEnabled(demo, database)
                 ? DemoSchedule.NextResetAfter(_time.GetUtcNow(), demo.ResetHourUtc)
                 : null,
-            WriteProtected = _apiKey.Value.IsConfigured
+            WriteProtected = _apiKey.Value.IsConfigured,
+            SignIn = new SignInInfoDto { Available = signIn?.Available ?? false, Email = signIn?.Email, Password = signIn?.Password }
         });
     }
 

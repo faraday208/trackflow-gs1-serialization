@@ -1,8 +1,11 @@
 @* The write endpoints a work order has (print, verify, aggregate, reset), locked, with the reason in one line. *@
-<LockedActions GroupLabel="Work order actions (locked)" Labels="@Labels" Verbs="print, verify, aggregate or reset" WriteProtected="WriteProtected" />
+<LockedActions GroupLabel="Work order actions (locked)" Labels="@Labels" Verbs="print, verify, aggregate or reset" WriteProtected="WriteProtected"
+               SignInHref="@SignInHref" SignInRest="reset needs an API key." />
 
 @code {
     private static readonly string[] Labels = ["Print all", "Verify all", "Aggregate", "Reset"];
 
     [Parameter] public bool WriteProtected { get; set; } = true;
+    /// <summary>Set when the visitor could sign in as the demo operator: the note then offers the sign-in page.</summary>
+    [Parameter] public string? SignInHref { get; set; }
 }

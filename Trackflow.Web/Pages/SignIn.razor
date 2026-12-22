@@ -1,0 +1,161 @@
+@page "/sign-in"
+@implements IDisposable
+@using System.Net
+@using Trackflow.Shared.Http
+@inject OperatorSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in - Trackflow</PageTitle>
+
+<div class="page">
+    <h1 tabindex="-1">Sign in</h1>
+    @if (!_loaded)
+    {
+        <div class="skeleton" role="status" aria-label="Loading"><div class="sk-block"></div></div>
+    }
+    else if (!Session.Available)
+    {
+        <p class="lede">Sign-in is not offered on this deployment. Writing needs the API key; reading is open to everyone.</p>
+        <p><a href="work-orders">Go to the work orders</a></p>
+    }
+    else if (Session.SignedIn)
+    {
+        <p class="lede">You are signed in as <span class="code">@Session.Email</span>.</p>
+        <div class="signin-actions">
+            <a class="btn btn-primary" href="@Target">Continue</a>
+            <button type="button" class="btn" @onclick="SignOutAsync">Sign out</button>
+        </div>
+    }
+    else
+    {
+        <p class="lede">Sign in with the demo account to run the workflow yourself: create work orders, print, verify and pack. Deleting and resetting stay with the API key holder, and the data resets every night.</p>
+        <div class="signin-grid">
+            <form class="signin-form" @onsubmit="SubmitAsync" novalidate aria-label="Sign in">
+                @if (_error is not null)
+                {
+                    <p class="note" role="alert" tabindex="-1" @ref="_errorRef" id="signin-error">@_error</p>
+                }
+                <div class="field">
+                    <label for="signin-email">Email</label>
+                    <input id="signin-email" class="form-input" type="email" name="email" autocomplete="username" autocapitalize="off" spellcheck="false"
+                           required @bind="_email" @bind:event="oninput" @ref="_emailRef"
+                           aria-describedby="@(_error is null ? null : "signin-error")" />
+                </div>
+                <div class="field">
+                    <label for="signin-password">Password</label>
+                    <input id="signin-password" class="form-input" type="password" name="password" autocomplete="current-password"
+                           required @bind="_password" @bind:event="oninput" @ref="_passwordRef"
+                           aria-describedby="@(_error is null ? null : "signin-error")" />
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" disabled="@_busy" aria-busy="@(_busy ? "true" : null)">@(_busy ? "Signing in" : "Sign in")</button>
+                </div>
+            </form>
+            <section class="signin-demo" aria-labelledby="demo-account-title">
+                <h2 id="demo-account-title">Demo account</h2>
+                <dl class="record-fields">
+                    <div><dt>Email</dt><dd class="code" id="demo-email">@Session.DemoEmail</dd></div>
+                    <div><dt>Password</dt><dd class="code" id="demo-password">@Session.DemoPassword</dd></div>
+                </dl>
+                <p class="signin-note">This account is public on purpose. Anyone can use it, so do not enter anything private.</p>
+                <button type="button" class="btn" @onclick="FillIn">Fill in</button>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+    private bool _loaded;
+    private bool _focusError;
+    private bool _focusEmail;
+    private ElementReference _errorRef;
+    private ElementReference _emailRef;
+    private ElementReference _passwordRef;
+
+    /// <summary>Where to go after signing in; only a path of this panel is honoured.</summary>
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+
+    private string Target => SignInLink.Sanitize(ReturnUrl);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnChanged;
+        await Session.LoadAsync();
+        _loaded = true;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task FillIn()
+    {
+        _email = Session.DemoEmail ?? "";
+        _password = Session.DemoPassword ?? "";
+        _error = null;
+        await _emailRef.FocusAsync(); // the account is in, the next step is the button; keep the focus on the form
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+            return;
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrEmpty(_password))
+        {
+            _error = "Enter the email and the password.";
+            _focusError = true;
+            return;
+        }
+        _busy = true;
+        try
+        {
+            await Session.SignInAsync(_email, _password);
+            Navigation.NavigateTo(Target);
+        }
+        catch (ApiException e) when (e.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            _error = "The email or password is not correct. The demo account is shown beside the form.";
+            _focusError = true;
+        }
+        catch (ApiException e) when (e.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            _error = "Too many sign-in attempts from this address. Wait a minute and try again.";
+            _focusError = true;
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiException)
+        {
+            _error = LoadFailure.From(e).Message;
+            _focusError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        await Session.SignOutAsync();
+        _focusEmail = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // After a failed attempt the message is read out and focused; after signing out the form is back and its first field is focused
+        if (_focusError && _error is not null)
+        {
+            _focusError = false;
+            await _errorRef.FocusAsync();
+        }
+        else if (_focusEmail && !Session.SignedIn)
+        {
+            _focusEmail = false;
+            await _emailRef.FocusAsync();
+        }
+    }
+
+    public void Dispose() => Session.Changed -= OnChanged;
+}
